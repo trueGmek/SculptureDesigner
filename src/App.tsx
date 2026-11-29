@@ -9,6 +9,7 @@ import { useSculptureStore } from './store/useSculptureStore';
 import { ActiveTab } from './types/sculpture';
 import { ModelControls } from './components/Sidebar/ModelControls';
 import { SliceControls } from './components/Sidebar/SliceControls';
+import { BeamControls } from './components/Sidebar/BeamControls';
 import { LightingControls } from './components/Sidebar/LightingControls';
 import { ExportPanel } from './components/Sidebar/ExportPanel';
 import { SlicerPreviewCanvas } from './components/Viewport3D/SlicerPreviewCanvas';
@@ -116,6 +117,8 @@ export const App: React.FC = () => {
             <ModelControls />
             <div className="h-px bg-zinc-800/80" />
             <SliceControls />
+            <div className="h-px bg-zinc-800/80" />
+            <BeamControls />
             <div className="h-px bg-zinc-800/80" />
             <LightingControls />
             <div className="h-px bg-zinc-800/80" />

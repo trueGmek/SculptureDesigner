@@ -3,6 +3,10 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Grid, GizmoHelper, GizmoViewport } from '@react-three/drei';
 import * as THREE from 'three';
 import { useSculptureStore } from '../../store/useSculptureStore';
+import {
+  ConnectorBeamMesh3D,
+  BeamWorldTransformGizmo,
+} from './ConnectorBeamMesh3D';
 
 const SliceContourLines: React.FC = () => {
   const layers = useSculptureStore((s) => s.layers);
@@ -80,8 +84,32 @@ export const SlicerPreviewCanvas: React.FC = () => {
   const layers = useSculptureStore((s) => s.layers);
   const selectedLayerIndex = useSculptureStore((s) => s.selectedLayerIndex);
   const layerThicknessMm = useSculptureStore((s) => s.layerThicknessMm);
+  const beamConfig = useSculptureStore((s) => s.beamConfig);
+  const beams = useSculptureStore((s) => s.beams);
+  const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
+  const selectedBeamId = useSculptureStore((s) => s.selectedBeamId);
+  const setSelectedBeamId = useSculptureStore((s) => s.setSelectedBeamId);
+  const updateBeam = useSculptureStore((s) => s.updateBeam);
 
   const selectedLayer = layers.find((l) => l.index === selectedLayerIndex);
+
+  const dummyMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: '#10b981' }),
+    []
+  );
+
+  const handleMoveBeam = (
+    beamId: string,
+    newX: number,
+    newY: number,
+    newStartLayer?: number,
+    newEndLayer?: number
+  ) => {
+    const patch: Record<string, number> = { x: newX, y: newY };
+    if (newStartLayer !== undefined) patch.startLayer = newStartLayer;
+    if (newEndLayer !== undefined) patch.endLayer = newEndLayer;
+    updateBeam(beamId, patch);
+  };
 
   return (
     <div className="relative w-full h-full bg-zinc-950">
@@ -122,6 +150,29 @@ export const SlicerPreviewCanvas: React.FC = () => {
           {/* Glowing 2D slice contour lines */}
           <SliceContourLines />
 
+          {/* 3D Connector Beams Preview (Click to Select & Drag with 3D Gizmo) */}
+          {beamConfig.enabled &&
+            beamConfig.showBeamsIn3D &&
+            beams.map((beam, idx) => {
+              const profile = beamCutProfiles[idx];
+              if (!profile) return null;
+              return (
+                <ConnectorBeamMesh3D
+                  key={beam.id}
+                  beam={beam}
+                  profile={profile}
+                  layers={layers}
+                  layerThicknessMm={layerThicknessMm}
+                  faceMaterial={dummyMat}
+                  edgeMaterial={dummyMat}
+                  isWireframePreview
+                  isSelected={beam.id === selectedBeamId}
+                  onSelect={setSelectedBeamId}
+                  onMoveBeam={handleMoveBeam}
+                />
+              );
+            })}
+
           {/* Active slice laser plane indicator */}
           {selectedLayer && (
             <mesh position={[0, 0, selectedLayer.zHeight]}>
@@ -141,6 +192,24 @@ export const SlicerPreviewCanvas: React.FC = () => {
             </mesh>
           )}
         </group>
+
+        {/* Top-Level World-Space Transform Gizmo for the Selected Beam */}
+        {beamConfig.enabled &&
+          beamConfig.showBeamsIn3D &&
+          (() => {
+            const selIdx = beams.findIndex((b) => b.id === selectedBeamId);
+            if (selIdx === -1 || !beamCutProfiles[selIdx]) return null;
+            return (
+              <BeamWorldTransformGizmo
+                beam={beams[selIdx]}
+                profile={beamCutProfiles[selIdx]}
+                layers={layers}
+                layerThicknessMm={layerThicknessMm}
+                boundingSize={boundingSize}
+                onMoveBeam={handleMoveBeam}
+              />
+            );
+          })()}
 
         <Grid
           position={[0, -0.2, 0]}

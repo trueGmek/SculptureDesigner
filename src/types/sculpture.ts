@@ -15,6 +15,8 @@ export interface Contour2D {
   points: Point2D[];
   area: number; // Signed area (+ for CCW, - for CW)
   isHole: boolean;
+  isBeamSlot?: boolean;
+  beamId?: string;
   bounds: {
     minX: number;
     maxX: number;
@@ -79,4 +81,40 @@ export interface ModelTransform {
   rotateZDeg: number;
   slicingAxis: SlicingAxis;
   sliceOffsetRatio: number; // 0.05 to 0.95
+}
+
+export interface ConnectorBeam {
+  id: string; // e.g. "A", "B", "C"
+  x: number; // X position in slice plane (mm)
+  y: number; // Y position in slice plane (mm)
+  angleDeg: 0 | 90; // 0 = width W along X, 90 = width W along Y
+  widthMm: number; // Beam width W (mm); thickness is always layerThicknessMm (T)
+  startLayer: number; // 1-based start layer index
+  endLayer: number; // 1-based end layer index
+  validLayers: number[]; // Layers where the slot fits safely inside a solid island
+}
+
+export interface BeamSystemConfig {
+  enabled: boolean;
+  beamWidthMm: number; // Default 10mm
+  clearanceMm: number; // Default 0.05mm
+  minWallMarginMm: number; // Default 2.5mm
+  showBeamsIn3D: boolean;
+}
+
+export interface BeamCutProfile2D {
+  beamId: string;
+  label: string;
+  totalLengthMm: number;
+  shaftLengthMm: number;
+  widthMm: number;
+  thicknessMm: number;
+  startLayer: number;
+  endLayer: number;
+  layerCount: number;
+  outlinePoints: Point2D[]; // Centered around Y=0, starting at X=0 to X=totalLengthMm
+  bounds: {
+    width: number;
+    height: number;
+  };
 }

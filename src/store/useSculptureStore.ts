@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import * as THREE from 'three';
 import {
   ActiveTab,
+  BeamCutProfile2D,
+  BeamSystemConfig,
+  ConnectorBeam,
   LightingSettings,
   MaterialPreset,
   ModelTransform,
@@ -10,6 +13,11 @@ import {
 } from '../types/sculpture';
 import { createSampleGeometry } from '../engine/sampleModels';
 import { sliceGeometry } from '../engine/slicer';
+import {
+  applyBeamsToLayers,
+  autoGenerateBeams,
+  generateBeamCutProfiles,
+} from '../engine/beamEngine';
 
 export const MATERIAL_PRESETS: MaterialPreset[] = [
   {
@@ -84,6 +92,11 @@ interface SculptureState {
   edgeColor: string;
   materialRoughness: number;
 
+  beamConfig: BeamSystemConfig;
+  beams: ConnectorBeam[];
+  beamCutProfiles: BeamCutProfile2D[];
+  selectedBeamId: string | null;
+
   layers: SliceLayer[];
   selectedLayerIndex: number; // 1-based index for 2D inspector & 3D highlight
   showGhostLayer2D: boolean;
@@ -101,7 +114,13 @@ interface SculptureState {
   setSelectedLayerIndex: (index: number) => void;
   setShowGhostLayer2D: (show: boolean) => void;
   updateLighting: (partial: Partial<LightingSettings>) => void;
-  reslice: () => void;
+  updateBeamConfig: (partial: Partial<BeamSystemConfig>) => void;
+  setSelectedBeamId: (id: string | null) => void;
+  autoPlaceBeams: () => void;
+  addBeam: () => void;
+  updateBeam: (id: string, partial: Partial<ConnectorBeam>) => void;
+  removeBeam: (id: string) => void;
+  reslice: (recomputeBeams?: boolean) => void;
 }
 
 const initialTransform: ModelTransform = {
@@ -113,12 +132,36 @@ const initialTransform: ModelTransform = {
   sliceOffsetRatio: 0.5,
 };
 
-const initialPreset = MATERIAL_PRESETS[2]; // 3mm Laser Birch Plywood or 4mm Cardboard -> let's use 4mm Cardboard or 5mm Plywood
+const initialBeamConfig: BeamSystemConfig = {
+  enabled: true,
+  beamWidthMm: 10.0,
+  clearanceMm: 0.05,
+  minWallMarginMm: 2.5,
+  showBeamsIn3D: true,
+};
+
+const initialPreset = MATERIAL_PRESETS[2];
 const defaultSampleGeom = createSampleGeometry('twisted-tower');
 const initialSliceResult = sliceGeometry(
   defaultSampleGeom,
   initialTransform,
   5.0
+);
+const initialAutoBeams = autoGenerateBeams(
+  initialSliceResult.layers,
+  5.0,
+  initialBeamConfig
+);
+const initialBeamApplied = applyBeamsToLayers(
+  initialSliceResult.layers,
+  initialAutoBeams,
+  5.0,
+  initialBeamConfig
+);
+const initialBeamProfiles = generateBeamCutProfiles(
+  initialBeamApplied.updatedBeams,
+  5.0,
+  initialBeamConfig
 );
 
 export const useSculptureStore = create<SculptureState>((set, get) => ({
@@ -137,8 +180,16 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
   edgeColor: initialPreset.edgeColor,
   materialRoughness: initialPreset.roughness,
 
-  layers: initialSliceResult.layers,
-  selectedLayerIndex: Math.max(1, Math.floor(initialSliceResult.layers.length / 2)),
+  beamConfig: initialBeamConfig,
+  beams: initialBeamApplied.updatedBeams,
+  beamCutProfiles: initialBeamProfiles,
+  selectedBeamId: initialBeamApplied.updatedBeams[0]?.id || null,
+
+  layers: initialBeamApplied.updatedLayers,
+  selectedLayerIndex: Math.max(
+    1,
+    Math.floor(initialSliceResult.layers.length / 2)
+  ),
   showGhostLayer2D: true,
 
   lighting: {
@@ -171,7 +222,7 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
         rotateZDeg: 0,
       },
     }));
-    get().reslice();
+    get().reslice(true);
   },
 
   loadCustomStlGeometry: (geometry, fileName) => {
@@ -180,7 +231,6 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       sampleId: 'custom-stl',
       customFileName: fileName,
       sourceGeometry: geometry,
-      // Most exported CAD/3D-printing STL files use Z as their vertical Up axis
       transform: {
         ...state.transform,
         slicingAxis: 'Z',
@@ -189,14 +239,14 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
         rotateZDeg: 0,
       },
     }));
-    get().reslice();
+    get().reslice(true);
   },
 
   updateTransform: (partial) => {
     set((state) => ({
       transform: { ...state.transform, ...partial },
     }));
-    get().reslice();
+    get().reslice(true);
   },
 
   selectMaterialPreset: (presetId) => {
@@ -209,13 +259,13 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       edgeColor: preset.edgeColor,
       materialRoughness: preset.roughness,
     });
-    get().reslice();
+    get().reslice(true);
   },
 
   setLayerThicknessMm: (thickness) => {
     const clamped = Math.max(1.0, Math.min(30.0, thickness));
     set({ layerThicknessMm: clamped });
-    get().reslice();
+    get().reslice(true);
   },
 
   setCustomColors: (faceColor, edgeColor) => {
@@ -236,12 +286,209 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       lighting: { ...state.lighting, ...partial },
     })),
 
-  reslice: () => {
-    const { sourceGeometry, transform, layerThicknessMm, selectedLayerIndex } = get();
+  updateBeamConfig: (partial) => {
+    const nextConfig = { ...get().beamConfig, ...partial };
+    const updatedBeamsWidth =
+      partial.beamWidthMm !== undefined
+        ? get().beams.map((b) => ({ ...b, widthMm: partial.beamWidthMm! }))
+        : get().beams;
+
+    const { layers, layerThicknessMm } = get();
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      layers,
+      updatedBeamsWidth,
+      layerThicknessMm,
+      nextConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      nextConfig
+    );
+
+    set({
+      beamConfig: nextConfig,
+      beams: updatedBeams,
+      layers: updatedLayers,
+      beamCutProfiles: profiles,
+    });
+  },
+
+  setSelectedBeamId: (id) => set({ selectedBeamId: id }),
+
+  autoPlaceBeams: () => {
+    const { layers, layerThicknessMm, beamConfig } = get();
+    const autoBeams = autoGenerateBeams(layers, layerThicknessMm, beamConfig);
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      layers,
+      autoBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    set({
+      beams: updatedBeams,
+      layers: updatedLayers,
+      beamCutProfiles: profiles,
+      selectedBeamId: updatedBeams[0]?.id || null,
+    });
+  },
+
+  addBeam: () => {
+    const { beams, layers, layerThicknessMm, beamConfig } = get();
+    const usedIds = new Set(beams.map((b) => b.id));
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    let nextId = 'A';
+    for (const ch of alphabet) {
+      if (!usedIds.has(ch)) {
+        nextId = ch;
+        break;
+      }
+    }
+
+    const midLayer = layers[Math.floor(layers.length / 2)];
+    const centroid = midLayer?.islands[0]?.centroid || { x: 0, y: 0 };
+    const offset = beams.length * 8;
+
+    const newBeam: ConnectorBeam = {
+      id: nextId,
+      x: Math.round(centroid.x + offset),
+      y: Math.round(centroid.y),
+      angleDeg: 0,
+      widthMm: beamConfig.beamWidthMm,
+      startLayer: 1,
+      endLayer: Math.max(1, layers.length),
+      validLayers: [],
+    };
+
+    const nextBeams = [...beams, newBeam];
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      layers,
+      nextBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+
+    set({
+      beams: updatedBeams,
+      layers: updatedLayers,
+      beamCutProfiles: profiles,
+      selectedBeamId: nextId,
+    });
+  },
+
+  updateBeam: (id, partial) => {
+    const { beams, layers, layerThicknessMm, beamConfig } = get();
+    const nextBeams = beams.map((b) => {
+      if (b.id !== id) return b;
+      const merged = { ...b, ...partial };
+      merged.startLayer = Math.max(
+        1,
+        Math.min(layers.length, merged.startLayer)
+      );
+      merged.endLayer = Math.max(
+        merged.startLayer,
+        Math.min(layers.length, merged.endLayer)
+      );
+      return merged;
+    });
+
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      layers,
+      nextBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+
+    set({
+      beams: updatedBeams,
+      layers: updatedLayers,
+      beamCutProfiles: profiles,
+    });
+  },
+
+  removeBeam: (id) => {
+    const { beams, layers, layerThicknessMm, beamConfig, selectedBeamId } = get();
+    const nextBeams = beams.filter((b) => b.id !== id);
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      layers,
+      nextBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+
+    set({
+      beams: updatedBeams,
+      layers: updatedLayers,
+      beamCutProfiles: profiles,
+      selectedBeamId:
+        selectedBeamId === id
+          ? updatedBeams[0]?.id || null
+          : selectedBeamId,
+    });
+  },
+
+  reslice: (recomputeBeams = false) => {
+    const {
+      sourceGeometry,
+      transform,
+      layerThicknessMm,
+      selectedLayerIndex,
+      beamConfig,
+      beams,
+    } = get();
     const res = sliceGeometry(sourceGeometry, transform, layerThicknessMm);
     const newCount = res.layers.length;
+
+    const candidateBeams =
+      recomputeBeams || beams.length === 0
+        ? autoGenerateBeams(res.layers, layerThicknessMm, beamConfig)
+        : beams.map((b) => ({
+            ...b,
+            startLayer: Math.min(b.startLayer, Math.max(1, newCount)),
+            endLayer: Math.min(b.endLayer, Math.max(1, newCount)),
+          }));
+
+    const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+      res.layers,
+      candidateBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+    const profiles = generateBeamCutProfiles(
+      updatedBeams,
+      layerThicknessMm,
+      beamConfig
+    );
+
     set((state) => ({
-      layers: res.layers,
+      layers: updatedLayers,
+      beams: updatedBeams,
+      beamCutProfiles: profiles,
+      selectedBeamId:
+        state.selectedBeamId &&
+        updatedBeams.some((b) => b.id === state.selectedBeamId)
+          ? state.selectedBeamId
+          : updatedBeams[0]?.id || null,
       preparedGeometry: res.preparedGeometry,
       boundingSize: res.boundingSize,
       selectedLayerIndex: Math.min(selectedLayerIndex, Math.max(1, newCount)),

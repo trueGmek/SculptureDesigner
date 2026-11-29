@@ -10,6 +10,10 @@ import * as THREE from 'three';
 import { useSculptureStore } from '../../store/useSculptureStore';
 import { LightingSettings } from '../../types/sculpture';
 import { ExtrudedSliceMesh } from './ExtrudedSliceMesh';
+import {
+  ConnectorBeamMesh3D,
+  BeamWorldTransformGizmo,
+} from './ConnectorBeamMesh3D';
 
 /**
  * Generates procedural wood-grain / cardboard fiber texture on an HTML5 canvas
@@ -52,6 +56,26 @@ export const InspectionStudioCanvas: React.FC = () => {
   const setSelectedLayerIndex = useSculptureStore((s) => s.setSelectedLayerIndex);
   const lighting = useSculptureStore((s) => s.lighting);
   const updateLighting = useSculptureStore((s) => s.updateLighting);
+  const layerThicknessMm = useSculptureStore((s) => s.layerThicknessMm);
+  const beamConfig = useSculptureStore((s) => s.beamConfig);
+  const beams = useSculptureStore((s) => s.beams);
+  const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
+  const selectedBeamId = useSculptureStore((s) => s.selectedBeamId);
+  const setSelectedBeamId = useSculptureStore((s) => s.setSelectedBeamId);
+  const updateBeam = useSculptureStore((s) => s.updateBeam);
+
+  const handleMoveBeam = (
+    beamId: string,
+    newX: number,
+    newY: number,
+    newStartLayer?: number,
+    newEndLayer?: number
+  ) => {
+    const patch: Record<string, number> = { x: newX, y: newY };
+    if (newStartLayer !== undefined) patch.startLayer = newStartLayer;
+    if (newEndLayer !== undefined) patch.endLayer = newEndLayer;
+    updateBeam(beamId, patch);
+  };
 
   // Compute key light 3D coordinates from spherical azimuth & elevation
   const lightPosition = useMemo<[number, number, number]>(() => {
@@ -170,8 +194,29 @@ export const InspectionStudioCanvas: React.FC = () => {
           <meshBasicMaterial color={lighting.lightColor} />
         </mesh>
 
-        {/* Stacked Physical Extruded Sculpture */}
+        {/* Stacked Physical Extruded Sculpture + Connector Beam Spines */}
         <group rotation={[-Math.PI / 2, 0, 0]}>
+          {beamConfig.enabled &&
+            beamConfig.showBeamsIn3D &&
+            beams.map((beam, idx) => {
+              const profile = beamCutProfiles[idx];
+              if (!profile) return null;
+              return (
+                <ConnectorBeamMesh3D
+                  key={`beam-${beam.id}`}
+                  beam={beam}
+                  profile={profile}
+                  layers={layers}
+                  layerThicknessMm={layerThicknessMm}
+                  faceMaterial={faceMaterial}
+                  edgeMaterial={edgeMaterial}
+                  isSelected={beam.id === selectedBeamId}
+                  onSelect={setSelectedBeamId}
+                  onMoveBeam={handleMoveBeam}
+                />
+              );
+            })}
+
           {visibleLayers.map((layer) => (
             <ExtrudedSliceMesh
               key={layer.index}
@@ -186,6 +231,24 @@ export const InspectionStudioCanvas: React.FC = () => {
             />
           ))}
         </group>
+
+        {/* Top-Level World-Space Transform Gizmo for the Selected Beam */}
+        {beamConfig.enabled &&
+          beamConfig.showBeamsIn3D &&
+          (() => {
+            const selIdx = beams.findIndex((b) => b.id === selectedBeamId);
+            if (selIdx === -1 || !beamCutProfiles[selIdx]) return null;
+            return (
+              <BeamWorldTransformGizmo
+                beam={beams[selIdx]}
+                profile={beamCutProfiles[selIdx]}
+                layers={layers}
+                layerThicknessMm={layerThicknessMm}
+                boundingSize={boundingSize}
+                onMoveBeam={handleMoveBeam}
+              />
+            );
+          })()}
 
         {/* Studio Pedestal / Shadow Receiver Plane */}
         <mesh

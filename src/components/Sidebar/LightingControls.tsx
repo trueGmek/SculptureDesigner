@@ -49,7 +49,7 @@ export const LightingControls: React.FC = () => {
     <div className="space-y-4">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
         <Sun className="w-3.5 h-3.5 text-amber-400" />
-        3. Studio Lighting & Inspection
+        4. Studio Lighting & Inspection
       </h3>
 
       {/* Lighting Environment Presets */}

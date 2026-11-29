@@ -50,6 +50,14 @@ slice contour lines                      with previous-layer ghost guide        
 5. **Fabrication Export**
    * **REQ-5.1**: Users must be able to export all slices in 1:1 millimeter scale as `.svg` and `.dxf` files.
    * **REQ-5.2**: Exported files must support optional layer number labels (`1, 2, 3...`) and alignment contour marks on separate colors/layers for laser engraving vs. cutting.
+6. **Same-Sheet Laser-Cut Connector Beams / Spines** *(Detailed in [`plans/features/connector-beams.md`](plans/features/connector-beams.md))*
+   * **REQ-6.1**: The system must generate flat connector beams (spines/skewers) cut from the **exact same sheet material** (thickness $T$, width $W$) with a T-stopper head and split-fork friction lock tail.
+   * **REQ-6.2**: Every slice spanned by a connector beam must automatically receive a matching rectangular registration slot ($W \times T$) that locks both $(X, Y)$ alignment and rotational twist without requiring external dowels or glue.
+   * **REQ-6.3**: The connector beams must be previewed in 2D and 3D (acting as the skeleton when exploding or stepping through layers) and exported directly onto the `.svg` and `.dxf` cut sheets alongside the slices.
+
+### Feature Sub-Plans (`plans/`)
+Detailed specifications for modular subsystems live in the `plans/` folder:
+* [`plans/features/connector-beams.md`](plans/features/connector-beams.md) — **Laser-Cut Connector Beam / Spine System** (Cartonic-style same-sheet rectangular registration skewers, auto-routing, 3D skeleton assembly visualization, and 2D beam cut generation).
 
 ### Non-Functional Requirements
 * **NFR-1 (Client-Side Privacy & Speed)**: All 3D parsing, slicing, rendering, and vector generation must run locally in the browser with no external server dependency.
@@ -125,6 +133,10 @@ Converts every 2D slice polygon into a 3D extruded solid (`THREE.ExtrudeGeometry
 
 ```text
 /home/gmek/Dev/SculptureDesigner
+├── PLAN.md                          # Main high-level architectural plan & requirements
+├── plans/
+│   └── features/
+│       └── connector-beams.md       # Sub-plan: Same-sheet laser-cut connector beams / spines
 ├── index.html
 ├── package.json
 ├── tsconfig.json

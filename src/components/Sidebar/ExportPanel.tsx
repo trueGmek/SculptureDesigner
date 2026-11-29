@@ -10,6 +10,8 @@ export const ExportPanel: React.FC = () => {
   const sampleId = useSculptureStore((s) => s.sampleId);
   const customFileName = useSculptureStore((s) => s.customFileName);
   const layerThicknessMm = useSculptureStore((s) => s.layerThicknessMm);
+  const beamConfig = useSculptureStore((s) => s.beamConfig);
+  const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
 
   const [includeNumbers, setIncludeNumbers] = useState(true);
   const [includeGhost, setIncludeGhost] = useState(true);
@@ -37,6 +39,7 @@ export const ExportPanel: React.FC = () => {
         includeAlignmentGhost: includeGhost,
         columns,
         paddingMm: 8,
+        beamProfiles: beamConfig.enabled ? beamCutProfiles : [],
       }
     );
     triggerDownload(svg, `${baseName}.svg`, 'image/svg+xml');
@@ -51,6 +54,7 @@ export const ExportPanel: React.FC = () => {
         includeAlignmentGhost: includeGhost,
         columns,
         paddingMm: 8,
+        beamProfiles: beamConfig.enabled ? beamCutProfiles : [],
       }
     );
     triggerDownload(dxf, `${baseName}.dxf`, 'application/dxf');
@@ -60,7 +64,7 @@ export const ExportPanel: React.FC = () => {
     <div className="space-y-3">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
         <Download className="w-3.5 h-3.5 text-amber-400" />
-        4. Fabrication Export (1:1 mm)
+        5. Fabrication Export (1:1 mm)
       </h3>
 
       <div className="bg-zinc-900/70 border border-zinc-800/80 rounded-lg p-3 space-y-2.5">

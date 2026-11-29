@@ -1,7 +1,13 @@
 import { Point2D, SliceLayer } from '../../types/sculpture';
 import { VectorExportOptions } from './svgExporter';
 
-function dxfPolyline(points: Point2D[], offsetX: number, offsetY: number, layerName: string, colorCode: number): string {
+function dxfPolyline(
+  points: Point2D[],
+  offsetX: number,
+  offsetY: number,
+  layerName: string,
+  colorCode: number
+): string {
   if (points.length < 2) return '';
   const lines: string[] = [];
   for (let i = 0; i < points.length; i++) {
@@ -31,7 +37,14 @@ function dxfPolyline(points: Point2D[], offsetX: number, offsetY: number, layerN
   return lines.join('\n');
 }
 
-function dxfText(text: string, x: number, y: number, height: number, layerName: string, colorCode: number): string {
+function dxfText(
+  text: string,
+  x: number,
+  y: number,
+  height: number,
+  layerName: string,
+  colorCode: number
+): string {
   return [
     '0',
     'TEXT',
@@ -61,6 +74,7 @@ export function generateDxfExport(
   options: VectorExportOptions
 ): string {
   const cols = Math.max(1, options.columns);
+  const rows = Math.ceil(layers.length / cols);
   const cellW = Math.ceil(modelBounds.width + options.paddingMm * 2);
   const cellH = Math.ceil(modelBounds.depth + options.paddingMm * 2);
 
@@ -76,7 +90,13 @@ export function generateDxfExport(
     if (options.includeAlignmentGhost && idx + 1 < layers.length) {
       const nextLayer = layers[idx + 1];
       for (const isl of nextLayer.islands) {
-        const poly = dxfPolyline(isl.outer.points, cx, cy, 'ALIGNMENT_GUIDE', 3); // 3 = Green
+        const poly = dxfPolyline(
+          isl.outer.points,
+          cx,
+          cy,
+          'ALIGNMENT_GUIDE',
+          3
+        ); // 3 = Green
         if (poly) entities.push(poly);
       }
     }
@@ -87,7 +107,8 @@ export function generateDxfExport(
       if (outer) entities.push(outer);
 
       for (const hole of isl.holes) {
-        const inner = dxfPolyline(hole.points, cx, cy, 'CUT_HOLES', 5); // 5 = Blue
+        const layerTag = hole.isBeamSlot ? 'CUT_BEAM_SLOTS' : 'CUT_HOLES';
+        const inner = dxfPolyline(hole.points, cx, cy, layerTag, 5); // 5 = Blue
         if (inner) entities.push(inner);
       }
 
@@ -109,6 +130,38 @@ export function generateDxfExport(
       }
     }
   });
+
+  // Append Same-Sheet Laser-Cut Connector Beams below the slice grid
+  const beams = options.beamProfiles || [];
+  let currentBeamY = rows * cellH + options.paddingMm;
+  for (const beamProf of beams) {
+    const bx = options.paddingMm;
+    const by = currentBeamY + beamProf.bounds.height / 2;
+
+    const beamPoly = dxfPolyline(
+      beamProf.outlinePoints,
+      bx,
+      by,
+      'CUT_CONNECTOR_BEAMS',
+      1 // 1 = Red (Cut)
+    );
+    if (beamPoly) entities.push(beamPoly);
+
+    if (options.includeLayerNumbers) {
+      entities.push(
+        dxfText(
+          beamProf.label,
+          bx + beamProf.totalLengthMm * 0.2,
+          by - 1.5,
+          3.2,
+          'ENGRAVE_LABELS',
+          7
+        )
+      );
+    }
+
+    currentBeamY += beamProf.bounds.height + options.paddingMm;
+  }
 
   return [
     '0',

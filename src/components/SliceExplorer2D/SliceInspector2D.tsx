@@ -61,6 +61,8 @@ export const SliceInspector2D: React.FC = () => {
   const setSelectedLayerIndex = useSculptureStore((s) => s.setSelectedLayerIndex);
   const showGhostLayer2D = useSculptureStore((s) => s.showGhostLayer2D);
   const setShowGhostLayer2D = useSculptureStore((s) => s.setShowGhostLayer2D);
+  const beamConfig = useSculptureStore((s) => s.beamConfig);
+  const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
 
   const currentLayer =
     layers.find((l) => l.index === selectedLayerIndex) || layers[0];
@@ -287,16 +289,39 @@ export const SliceInspector2D: React.FC = () => {
                     strokeWidth="0.85"
                   />
 
-                  {/* Inner Hole Laser Cut Boundaries */}
-                  {isl.holes.map((hole, hIdx) => (
-                    <path
-                      key={`hole-${hIdx}`}
-                      d={contourToSvgPath(hole.points)}
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth="0.75"
-                    />
-                  ))}
+                  {/* Inner Hole Laser Cut Boundaries & Rectangular Beam Slots */}
+                  {isl.holes.map((hole, hIdx) => {
+                    const isSlot = Boolean(hole.isBeamSlot);
+                    const slotCx =
+                      (hole.bounds.minX + hole.bounds.maxX) * 0.5;
+                    const slotCy =
+                      (hole.bounds.minY + hole.bounds.maxY) * 0.5;
+
+                    return (
+                      <g key={`hole-${hIdx}`}>
+                        <path
+                          d={contourToSvgPath(hole.points)}
+                          fill="none"
+                          stroke={isSlot ? '#e879f9' : '#38bdf8'}
+                          strokeWidth={isSlot ? '0.95' : '0.75'}
+                        />
+                        {isSlot && hole.beamId && (
+                          <text
+                            x={slotCx}
+                            y={-slotCy}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fill="#f0abfc"
+                            fontSize={Math.max(2.6, maxSpan * 0.018)}
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                          >
+                            {hole.beamId}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
 
                   {/* Etched Part Number at Island Centroid */}
                   <circle
@@ -348,6 +373,12 @@ export const SliceInspector2D: React.FC = () => {
               <span className="text-zinc-300">Inner Cavity Hole Cut (Blue)</span>
             </div>
             <div className="flex items-center gap-2">
+              <span className="w-3 h-0.5 bg-fuchsia-400 inline-block" />
+              <span className="text-zinc-300">
+                Rectangular Beam Spine Slot (W×T)
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
               <span className="w-3 h-0.5 border-b border-dashed border-emerald-400 inline-block" />
               <span className="text-zinc-300">
                 Layer #{Math.max(1, currentLayer.index - 1)} Alignment Ghost
@@ -357,6 +388,64 @@ export const SliceInspector2D: React.FC = () => {
               Grid: 10mm minor / 50mm major
             </div>
           </div>
+
+          {/* Top-Right 2D Laser-Cut Connector Beam Profile Card */}
+          {beamConfig.enabled && beamCutProfiles.length > 0 && (
+            <div className="absolute top-4 right-4 bg-zinc-900/95 border border-zinc-800 rounded-lg p-3 w-80 shadow-xl space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-fuchsia-300">
+                  Same-Sheet Laser-Cut Beams ({beamCutProfiles.length})
+                </span>
+                <span className="text-[10px] font-mono text-zinc-400">
+                  Included in SVG/DXF
+                </span>
+              </div>
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {beamCutProfiles.map((prof) => {
+                  const pad = 4;
+                  const vw = prof.bounds.width + pad * 2;
+                  const vh = prof.bounds.height + pad * 2;
+                  return (
+                    <div
+                      key={prof.beamId}
+                      className="bg-zinc-950 border border-zinc-800/90 rounded p-2 space-y-1"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-mono font-bold text-amber-300">
+                          BEAM {prof.beamId}
+                        </span>
+                        <span className="font-mono text-zinc-400 text-[10px]">
+                          L{prof.startLayer}–L{prof.endLayer} •{' '}
+                          {prof.totalLengthMm.toFixed(0)}×{prof.widthMm}mm
+                        </span>
+                      </div>
+                      <svg
+                        viewBox={`${-pad} ${-vh / 2} ${vw} ${vh}`}
+                        className="w-full h-10"
+                      >
+                        <path
+                          d={contourToSvgPath(prof.outlinePoints)}
+                          fill="rgba(232, 121, 249, 0.16)"
+                          stroke="#e879f9"
+                          strokeWidth="0.7"
+                        />
+                        <text
+                          x={prof.totalLengthMm * 0.42}
+                          y={0.8}
+                          textAnchor="middle"
+                          fill="#f5d0fe"
+                          fontSize={Math.min(3.4, prof.widthMm * 0.45)}
+                          fontFamily="monospace"
+                        >
+                          {prof.label}
+                        </text>
+                      </svg>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Thumbnail Grid of All Slices */}
