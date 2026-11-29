@@ -1,0 +1,164 @@
+# SculptureDesigner - Architectural & Implementation Plan
+
+A web-based CAD/visualization application for designing stacked layer sculptures out of cardboard or wood plywood from 3D `.stl` models, featuring real-time slicing, 2D slice inspection, a 3D lighting & material inspection studio, and 1:1 millimeter vector export (`SVG` & `DXF`).
+
+---
+
+## 0. High-Level Design & Requirements
+
+### Vision & Goal
+Enable artists, makers, and designers to take any 3D `.stl` model, slice it into flat stackable layers of real-world sheet material (cardboard or plywood), preview how the physical stepped sculpture will look under realistic lighting before cutting any material, and export ready-to-cut 2D vector files.
+
+### System Architecture (High-Level Pipeline)
+```text
+[ 3D Input (.STL / Sample) ]
+         │
+         ▼
+[ Transform & Scale Stage ] ──► Target physical size (mm) & Slicing angle/axis
+         │
+         ▼
+[ 3D Mesh Slicing Engine ]  ──► Intersects triangles at intervals of Material Thickness (mm)
+         │                      Stitches segments into closed 2D outer contours & inner holes
+         ├─────────────────────────────────────────┬────────────────────────────────────────┐
+         ▼                                         ▼                                        ▼
+[ Tab 1: Slicer Setup View ]             [ Tab 2: 2D Slice Explorer ]             [ Tab 3: 3D Inspection Studio ]
+Translucent mesh + glowing               2D vector blueprint per layer            Extrudes 2D contours into 3D stack
+slice contour lines                      with previous-layer ghost guide          with wood/cardboard shaders & lighting
+                                                   │
+                                                   ▼
+                                         [ 2D Vector Exporter ]
+                                         1:1 mm SVG & DXF cut sheets
+```
+
+### Functional Requirements
+1. **Model Ingestion & Sizing**
+   * **REQ-1.1**: Users must be able to import custom binary or ASCII `.stl` files via drag-and-drop or file picker, or select from built-in sample sculptures.
+   * **REQ-1.2**: Users must be able to define the real-world target dimensions of the sculpture in millimeters (`mm`) with uniform scaling.
+   * **REQ-1.3**: Users must be able to orient and rotate the uploaded model for slicing—including one-click `±90°` / `180°` axis flips (to fix Z-up vs. Y-up CAD coordinate mismatches or upside-down STL files), preset face orientations (*Stand Upright*, *Lay Flat*, *Flip Upside-Down*), and full `-180°` to `+180°` rotation controls (or an interactive 3D gizmo) across X, Y, and Z axes.
+2. **Material & Slicing Configuration**
+   * **REQ-2.1**: Users must be able to select material presets (e.g., Corrugated Cardboard, Birch Plywood, Custom) and define exact sheet thickness in `mm` (e.g., `1.5mm` to `25mm`).
+   * **REQ-2.2**: The slicer must compute closed 2D polygons for every layer, accurately distinguishing outer boundaries from internal holes and handling multiple disconnected islands per layer.
+   * **REQ-2.3**: The UI must display real-time sculpture metrics: total layer count, physical height, and estimated material area.
+3. **2D Slice Visualization**
+   * **REQ-3.1**: Users must be able to scrub through individual layers (`1..N`) in a 2D orthographic blueprint view.
+   * **REQ-3.2**: Each layer view should optionally show the outline of the adjacent layer (`N-1`) as a dashed alignment guide to show how layers stack and glue together.
+4. **3D Inspection & Lighting Studio**
+   * **REQ-4.1**: The inspection tab must render the actual stepped 3D sculpture formed by extruding each 2D slice to the chosen sheet thickness.
+   * **REQ-4.2**: The 3D view must support material appearance presets (Cardboard face/fluted edge, Plywood face/laser-charred edge, Custom painted colors).
+   * **REQ-4.3**: Users must be able to control studio lighting (light angle/azimuth, elevation, intensity, color warmth, and environment presets) with real-time shadow casting across the stepped layers.
+   * **REQ-4.4**: Users must be able to inspect assembly via an **Explode slider** (separating layers vertically) and a **Layer Peeler / Stepper** (building up from Layer 1 to Layer N).
+5. **Fabrication Export**
+   * **REQ-5.1**: Users must be able to export all slices in 1:1 millimeter scale as `.svg` and `.dxf` files.
+   * **REQ-5.2**: Exported files must support optional layer number labels (`1, 2, 3...`) and alignment contour marks on separate colors/layers for laser engraving vs. cutting.
+
+### Non-Functional Requirements
+* **NFR-1 (Client-Side Privacy & Speed)**: All 3D parsing, slicing, rendering, and vector generation must run locally in the browser with no external server dependency.
+* **NFR-2 (Interactive Responsiveness)**: Camera controls in the 3D viewport must maintain 60 FPS; geometry slicing and extrusion updates should be memoized or debounced so slider adjustments feel smooth.
+* **NFR-3 (Dimensional Accuracy)**: 1 unit in the slicer and vector export must equal exactly `1.0 mm` in physical fabrication tools (LightBurn, Illustrator, AutoCAD, Fusion 360).
+
+---
+
+## 1. Tech Stack & Architecture
+Everything runs 100% client-side in the browser for zero-latency 3D interaction:
+
+* **Framework**: **React 19 + TypeScript + Vite**
+* **3D Rendering & Lighting**: **Three.js + React Three Fiber (`@react-three/fiber`) + `@react-three/drei`** (for studio environments, contact shadows, orbit controls, and PBR materials) + **`@react-three/postprocessing`** (for ambient occlusion / SSAO so the depth between stacked layers pops visually).
+* **State Management**: **Zustand** (reactive store connecting UI controls, slicer output, and 3D/2D views).
+* **Geometry & Slicing Engine**:
+  * `three/examples/jsm/loaders/STLLoader` for parsing binary & ASCII `.stl` files.
+  * Custom **Mesh-Plane Intersection Algorithm** (with optional Web Worker offloading) + **`clipper2-js`** (or 2D winding/nesting logic) for robust 2D polygon cleaning and hole detection (outer contour vs. inner cavities).
+* **Styling & UI**: **Tailwind CSS** + **Lucide Icons** for a clean CAD-like dark studio interface.
+
+---
+
+## 2. Core User Workflow & Tabs
+
+The app is structured around a left configuration sidebar and a main workspace with **3 primary view modes/tabs**:
+
+### Tab 1: Model & Slicing Setup (`Design / Slicer View`)
+* **STL Import & Transform**:
+  * Drag-and-drop `.stl` file loader (plus built-in procedural sample models like a Torus Knot, Abstract Wave Sculpture, and Geometric Bust for immediate testing).
+  * **Dimensions & Scaling**: Set target sculpture height/width/depth in `mm` (uniform scaling).
+  * **Slicing Axis / Rotation**: Slice along **Z (Horizontal layers)**, **X**, **Y**, or custom X/Y/Z rotation angles to find the most aesthetic layer flow.
+* **Material & Layer Parameters**:
+  * **Material Preset**: Cardboard (e.g., 3mm, 4mm, 6mm corrugated) or Plywood (e.g., 3mm, 5mm, 6mm, 12mm birch/oak).
+  * **Layer Thickness (`mm`)**: Dynamically determines the number of slices based on model height.
+  * **Slice Offset**: Shift the starting slice plane (`0%` to `100%` of layer thickness) to avoid tiny orphan tip layers.
+* **Live Slice Plane Overlay**:
+  * Displays the translucent original STL mesh overlaid with glowing 2D intersection contour lines at every slice height.
+
+### Tab 2: 2D Slice Explorer (`Slices View`)
+* **Interactive Layer Scrubbing**:
+  * A slider and grid gallery allowing inspection of any individual layer (`Layer 1` to `Layer N`).
+* **2D Vector Preview**:
+  * Crisp 2D SVG canvas showing the active slice's outer cut boundary (solid line), inner holes (distinct color), and the ghost outline of the previous layer below it (`Layer N-1`) for glue/assembly alignment reference.
+  * Displays layer metadata: Layer index, Z-height (`mm`), bounding dimensions (`mm`), area, and island count.
+
+### Tab 3: 3D Sculpture Inspection Studio (`Inspection Tab`)
+Converts every 2D slice polygon into a 3D extruded solid (`THREE.ExtrudeGeometry`) of thickness $T$ and stacks them into the final physical sculpture:
+* **Realistic Materials**:
+  * **Plywood Material**: Warm birch/wood top face material with a darker laser-burnt edge color on the extruded sides.
+  * **Cardboard Material**: Matte craft-brown paper surface with subtle darker fluted side edges.
+  * **Custom Painted Color**: Option to pick custom paint colors or a height gradient.
+* **Interactive Lighting Studio**:
+  * **Environment Presets**: Studio Softbox, Warm Gallery Spotlights, Sunset, and Dramatic High-Contrast.
+  * **Controllable Key Light**: Adjust light azimuth (angle around sculpture), elevation, intensity, and color warmth with real-time **soft shadow casting** across the stepped layers.
+  * **Ambient Occlusion / Contact Shadows**: Realistic crevice shadowing between layers.
+* **Inspection Tools**:
+  * **Explode View Slider**: Smoothly spreads the layers apart vertically to inspect internal structure and assembly order.
+  * **Layer Peeler / Assembly Stepper**: Slider to animate stacking from Layer 1 up to the top layer step-by-step.
+  * **Highlight Selected Layer**: Click or hover a layer to highlight it in the 3D stack.
+
+---
+
+## 3. 2D Vector Export (`SVG` & `DXF`)
+* **Multi-slice Layout Grid**: Arranges all sliced layers in a clean, non-overlapping grid in real-world millimeter (`mm`) units.
+* **Layer Numbering**: Optional etched layer numbers (`1`, `2`, `3`...) placed inside each slice island (on a separate color/layer in the SVG/DXF so laser software like LightBurn can set them to *Engrave* while cutting the outlines).
+* **Alignment Ghost Marks**: Optional faint trace of the adjacent layer's position for physical gluing alignment.
+* **Export Formats**:
+  * **`.svg`** (1:1 millimeter scale, distinct stroke colors for cut vs. label vs. alignment guide).
+  * **`.dxf`** (AutoCAD/Laser-compatible `LWPOLYLINE` / `LINE` / `TEXT` entities in `mm`).
+
+---
+
+## 4. Directory Structure
+
+```text
+/home/gmek/Dev/SculptureDesigner
+├── index.html
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+└── src/
+    ├── main.tsx
+    ├── App.tsx
+    ├── store/
+    │   └── useSculptureStore.ts     # Zustand store for model, slice params, lighting, active tab
+    ├── types/
+    │   └── sculpture.ts             # TypeScript interfaces for Slices, Contours, Material, Lighting
+    ├── engine/
+    │   ├── slicer.ts                # Mesh-plane triangle intersection & contour chaining + hole nesting
+    │   ├── sampleModels.ts          # Procedural sample geometries (Torus Knot, Sculptural Wave, etc.)
+    │   └── exporters/
+    │       ├── svgExporter.ts       # 1:1 mm SVG generator with grid layout & layer labels
+    │       └── dxfExporter.ts       # DXF generator for CNC / Laser cutters
+    └── components/
+        ├── Sidebar/
+        │   ├── ModelControls.tsx    # Upload STL, scale (mm), rotation, sample picker
+        │   ├── SliceControls.tsx    # Material preset, thickness (mm), layer count stats
+        │   ├── LightingControls.tsx # Light direction, intensity, environment, explode & peeler sliders
+        │   └── ExportPanel.tsx      # SVG / DXF download buttons & layout options
+        ├── Viewport3D/
+        │   ├── SlicerPreviewCanvas.tsx    # Tab 1: Original mesh + glowing slice contour planes
+        │   ├── InspectionStudioCanvas.tsx # Tab 3: Extruded physical stack + lighting + shadows
+        │   └── ExtrudedSliceMesh.tsx      # Builds Three.js ExtrudeGeometry for each slice with wood/cardboard materials
+        └── SliceExplorer2D/
+            └── SliceInspector2D.tsx       # Tab 2: 2D SVG blueprint viewer with layer scrubber & grid
+```
+
+---
+
+## 5. Verification & Testing Plan
+1. **Slicing Accuracy**: Test with closed manifold meshes (including meshes with internal holes and multiple disconnected islands per layer, such as a torus knot) to ensure contour stitching produces closed loops and proper hole subtraction in `THREE.Shape`.
+2. **Real-Time Performance**: Verify that changing thickness or rotation updates the 3D slice stack smoothly via memoized `ExtrudeGeometry` generation.
+3. **Export Validation**: Verify exported `.svg` and `.dxf` files use exact `mm` dimensions and separate cut paths from layer number labels.
