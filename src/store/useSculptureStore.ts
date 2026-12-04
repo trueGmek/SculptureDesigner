@@ -5,12 +5,15 @@ import {
   BeamCutProfile2D,
   BeamSystemConfig,
   ConnectorBeam,
+  ExportSheetConfig,
   LightingSettings,
   MaterialPreset,
   ModelTransform,
+  PartPlacementOverride,
   SampleModelId,
   SliceLayer,
 } from '../types/sculpture';
+import { SHEET_SIZE_PRESETS } from '../engine/exporters/sheetPacker';
 import { createSampleGeometry } from '../engine/sampleModels';
 import { sliceGeometry } from '../engine/slicer';
 import {
@@ -103,6 +106,11 @@ interface SculptureState {
 
   lighting: LightingSettings;
 
+  exportConfig: ExportSheetConfig;
+  partOverrides: Record<string, PartPlacementOverride>;
+  activeExportSheetIndex: number;
+  selectedExportPartId: string | null;
+
   // Actions
   setActiveTab: (tab: ActiveTab) => void;
   loadSampleModel: (id: SampleModelId) => void;
@@ -120,6 +128,12 @@ interface SculptureState {
   addBeam: () => void;
   updateBeam: (id: string, partial: Partial<ConnectorBeam>) => void;
   removeBeam: (id: string) => void;
+  updateExportConfig: (partial: Partial<ExportSheetConfig>) => void;
+  selectExportSheetPreset: (presetId: string) => void;
+  setPartOverride: (partId: string, override: PartPlacementOverride) => void;
+  resetPartOverrides: () => void;
+  setActiveExportSheetIndex: (sheetIndex: number) => void;
+  setSelectedExportPartId: (partId: string | null) => void;
   reslice: (recomputeBeams?: boolean) => void;
 }
 
@@ -138,6 +152,23 @@ const initialBeamConfig: BeamSystemConfig = {
   clearanceMm: 0.05,
   minWallMarginMm: 2.5,
   showBeamsIn3D: true,
+};
+
+const initialExportConfig: ExportSheetConfig = {
+  presetId: '600x400',
+  sheetWidthMm: 600,
+  sheetHeightMm: 400,
+  marginMm: 5,
+  partSpacingMm: 4,
+  allowRotation90: true,
+  includeBeams: true,
+  includeLayerNumbers: true,
+  includeAlignmentGhost: true,
+  labelFontSizeMm: 4.0,
+  outerCutColor: '#FF0000',
+  innerCutColor: '#0066FF',
+  engraveLabelColor: '#000000',
+  engraveAlignColor: '#00AA44',
 };
 
 const initialPreset = MATERIAL_PRESETS[2];
@@ -205,6 +236,11 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
     autoRotate: false,
     showWireframeEdges: false,
   },
+
+  exportConfig: initialExportConfig,
+  partOverrides: {},
+  activeExportSheetIndex: 0,
+  selectedExportPartId: null,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -447,6 +483,82 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
     });
   },
 
+  updateExportConfig: (partial) => {
+    set((state) => {
+      const next = { ...state.exportConfig, ...partial };
+      // If user manually changes sheetWidthMm or sheetHeightMm, mark presetId as custom unless presetId was also explicitly provided
+      if (
+        (partial.sheetWidthMm !== undefined ||
+          partial.sheetHeightMm !== undefined) &&
+        partial.presetId === undefined
+      ) {
+        const match = SHEET_SIZE_PRESETS.find(
+          (p) =>
+            p.widthMm === next.sheetWidthMm && p.heightMm === next.sheetHeightMm
+        );
+        next.presetId = match ? match.id : 'custom';
+      }
+      // If sheet dimensions, margin, spacing, or rotation setting changed, clear manual overrides so parts re-compact cleanly
+      const layoutChanged =
+        partial.sheetWidthMm !== undefined ||
+        partial.sheetHeightMm !== undefined ||
+        partial.marginMm !== undefined ||
+        partial.partSpacingMm !== undefined ||
+        partial.allowRotation90 !== undefined;
+
+      return {
+        exportConfig: next,
+        ...(layoutChanged
+          ? { partOverrides: {}, activeExportSheetIndex: 0 }
+          : {}),
+      };
+    });
+  },
+
+  selectExportSheetPreset: (presetId) => {
+    const preset = SHEET_SIZE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) {
+      set((state) => ({
+        exportConfig: { ...state.exportConfig, presetId: 'custom' },
+      }));
+      return;
+    }
+    set((state) => ({
+      exportConfig: {
+        ...state.exportConfig,
+        presetId: preset.id,
+        sheetWidthMm: preset.widthMm,
+        sheetHeightMm: preset.heightMm,
+      },
+      partOverrides: {},
+      activeExportSheetIndex: 0,
+    }));
+  },
+
+  setPartOverride: (partId, override) => {
+    set((state) => ({
+      partOverrides: {
+        ...state.partOverrides,
+        [partId]: override,
+      },
+    }));
+  },
+
+  resetPartOverrides: () => {
+    set({
+      partOverrides: {},
+      activeExportSheetIndex: 0,
+    });
+  },
+
+  setActiveExportSheetIndex: (sheetIndex) => {
+    set({ activeExportSheetIndex: Math.max(0, sheetIndex) });
+  },
+
+  setSelectedExportPartId: (partId) => {
+    set({ selectedExportPartId: partId });
+  },
+
   reslice: (recomputeBeams = false) => {
     const {
       sourceGeometry,
@@ -492,6 +604,8 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       preparedGeometry: res.preparedGeometry,
       boundingSize: res.boundingSize,
       selectedLayerIndex: Math.min(selectedLayerIndex, Math.max(1, newCount)),
+      partOverrides: {},
+      activeExportSheetIndex: 0,
       lighting: {
         ...state.lighting,
         maxVisibleLayer: newCount,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type ActiveTab = 'setup' | 'slices2d' | 'inspection';
+export type ActiveTab = 'setup' | 'slices2d' | 'inspection' | 'export';
 
 export type MaterialType = 'cardboard' | 'plywood' | 'painted';
 
@@ -117,4 +117,62 @@ export interface BeamCutProfile2D {
     width: number;
     height: number;
   };
+}
+
+export interface ExportSheetPreset {
+  id: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface ExportSheetConfig {
+  presetId: string;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  marginMm: number;
+  partSpacingMm: number;
+  allowRotation90: boolean;
+  includeBeams: boolean;
+  includeLayerNumbers: boolean;
+  includeAlignmentGhost: boolean;
+  labelFontSizeMm: number;
+  outerCutColor: string;
+  innerCutColor: string;
+  engraveLabelColor: string;
+  engraveAlignColor: string;
+}
+
+export interface PartPlacementOverride {
+  sheetIndex: number;
+  x: number; // Top-left of placed part bounding box on sheet (mm)
+  y: number; // Top-left of placed part bounding box on sheet (mm)
+  rotated90: boolean;
+}
+
+export interface PackedPartItem {
+  partId: string; // e.g. "layer-1-isl-0" or "beam-A"
+  kind: 'island' | 'beam';
+  label: string;
+  shortLabel: string;
+  layerIndex?: number;
+  islandIndex?: number;
+  beamId?: string;
+  sheetIndex: number; // 0-based sheet index
+  x: number; // Top-left X on sheet (mm)
+  y: number; // Top-left Y on sheet (mm)
+  widthMm: number; // Effective width on sheet (after rotation)
+  heightMm: number; // Effective height on sheet (after rotation)
+  rotated90: boolean;
+  oversized: boolean;
+  areaMm2: number;
+  // Local geometry shifted so its local bounding box starts at (0, 0) in unrotated top-down coords (+Y down)
+  outerPoints: Point2D[];
+  holes: Array<{
+    points: Point2D[];
+    isBeamSlot?: boolean;
+    beamId?: string;
+  }>;
+  ghostPaths: Point2D[][];
+  labelPos: Point2D;
 }

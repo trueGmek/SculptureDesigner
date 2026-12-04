@@ -18,16 +18,17 @@ Enable artists, makers, and designers to take any 3D `.stl` model, slice it into
          │
          ▼
 [ 3D Mesh Slicing Engine ]  ──► Intersects triangles at intervals of Material Thickness (mm)
-         │                      Stitches segments into closed 2D outer contours & inner holes
-         ├─────────────────────────────────────────┬────────────────────────────────────────┐
-         ▼                                         ▼                                        ▼
-[ Tab 1: Slicer Setup View ]             [ Tab 2: 2D Slice Explorer ]             [ Tab 3: 3D Inspection Studio ]
-Translucent mesh + glowing               2D vector blueprint per layer            Extrudes 2D contours into 3D stack
-slice contour lines                      with previous-layer ghost guide          with wood/cardboard shaders & lighting
-                                                   │
-                                                   ▼
-                                         [ 2D Vector Exporter ]
-                                         1:1 mm SVG & DXF cut sheets
+         │                      Stitches segments into closed 2D outer contours, inner holes & beam slots
+         ├───────────────────────────┬─────────────────────────────┬────────────────────────────┐
+         ▼                           ▼                             ▼                            ▼
+[ Mode 1: Slicer Setup ]    [ Mode 2: 2D Slice Blueprints ] [ Mode 3: 3D Inspection ]  [ Mode 4: Export Studio ]
+Translucent mesh + glowing  2D vector blueprint per layer   Extrudes 2D contours into  Multi-sheet 2D bin packing
+slice contours + 3D beams   with previous-layer ghost guide 3D stack with lighting     (slices + beams), manual drag
+                                                                                       & custom cut/engrave colors
+                                                                                                │
+                                                                                                ▼
+                                                                                       [ 2D Vector Exporter ]
+                                                                                       1:1 mm SVG & DXF cut sheets
 ```
 
 ### Functional Requirements
@@ -47,17 +48,22 @@ slice contour lines                      with previous-layer ghost guide        
    * **REQ-4.2**: The 3D view must support material appearance presets (Cardboard face/fluted edge, Plywood face/laser-charred edge, Custom painted colors).
    * **REQ-4.3**: Users must be able to control studio lighting (light angle/azimuth, elevation, intensity, color warmth, and environment presets) with real-time shadow casting across the stepped layers.
    * **REQ-4.4**: Users must be able to inspect assembly via an **Explode slider** (separating layers vertically) and a **Layer Peeler / Stepper** (building up from Layer 1 to Layer N).
-5. **Fabrication Export**
-   * **REQ-5.1**: Users must be able to export all slices in 1:1 millimeter scale as `.svg` and `.dxf` files.
-   * **REQ-5.2**: Exported files must support optional layer number labels (`1, 2, 3...`) and alignment contour marks on separate colors/layers for laser engraving vs. cutting.
+5. **Fabrication Export & Multi-Sheet Compaction Studio (Mode 4)** *(Detailed in [`plans/features/export-studio-and-modes.md`](plans/features/export-studio-and-modes.md))*
+   * **REQ-5.1**: Users must be able to export all slices and same-sheet connector beams in 1:1 millimeter scale as `.svg` and `.dxf` files in a dedicated **`4. Export`** mode.
+   * **REQ-5.2**: Users must be able to specify the physical sheet dimensions (`Width × Height mm` via laser bed presets or custom dimensions), margin, and part spacing; if a single sheet is too small, the system must automatically nest parts across multiple sheets (`Sheet 1..M`) while optimizing sheet area utilization.
+   * **REQ-5.3**: Users must be able to interactively modify the automatically compacted sheet layout (drag/reposition or rotate individual slice islands and connector beams on the sheet, or reset to auto-compacted layout).
+   * **REQ-5.4**: Exported files and the live sheet preview must support optional layer/beam number engraving and alignment contour marks, with user-selectable stroke/layer colors for **Cutting vs. Engraving** operations.
 6. **Same-Sheet Laser-Cut Connector Beams / Spines** *(Detailed in [`plans/features/connector-beams.md`](plans/features/connector-beams.md))*
    * **REQ-6.1**: The system must generate flat connector beams (spines/skewers) cut from the **exact same sheet material** (thickness $T$, width $W$) with a T-stopper head and split-fork friction lock tail.
    * **REQ-6.2**: Every slice spanned by a connector beam must automatically receive a matching rectangular registration slot ($W \times T$) that locks both $(X, Y)$ alignment and rotational twist without requiring external dowels or glue.
-   * **REQ-6.3**: The connector beams must be previewed in 2D and 3D (acting as the skeleton when exploding or stepping through layers) and exported directly onto the `.svg` and `.dxf` cut sheets alongside the slices.
+   * **REQ-6.3**: The connector beams must be previewed in 2D and 3D (acting as the skeleton when exploding or stepping through layers) and automatically included in the compacted multi-sheet `.svg` and `.dxf` cut sheets alongside the slices.
+7. **Mode-Sensitive Sidebar Navigation** *(Detailed in [`plans/features/export-studio-and-modes.md`](plans/features/export-studio-and-modes.md))*
+   * **REQ-7.1**: The top navigation switches between 4 distinct modes (`1. Slicer & Mesh Setup`, `2. 2D Slice Blueprints`, `3. 3D Sculpture Inspection Studio`, `4. Export`), and the left sidebar must display only the settings relevant to the active mode.
 
 ### Feature Sub-Plans (`plans/`)
 Detailed specifications for modular subsystems live in the `plans/` folder:
 * [`plans/features/connector-beams.md`](plans/features/connector-beams.md) — **Laser-Cut Connector Beam / Spine System** (Cartonic-style same-sheet rectangular registration skewers, auto-routing, 3D skeleton assembly visualization, and 2D beam cut generation).
+* [`plans/features/export-studio-and-modes.md`](plans/features/export-studio-and-modes.md) — **Mode-Sensitive UI & Interactive Multi-Sheet Export Studio (Mode 4)** (Context-aware sidebar per mode, sheet dimension presets & custom sizes, multi-sheet 2D bin-packing compaction for slices & beams, interactive drag/rotate overrides, and customizable cutting vs. engraving colors).
 
 ### Non-Functional Requirements
 * **NFR-1 (Client-Side Privacy & Speed)**: All 3D parsing, slicing, rendering, and vector generation must run locally in the browser with no external server dependency.
@@ -79,11 +85,11 @@ Everything runs 100% client-side in the browser for zero-latency 3D interaction:
 
 ---
 
-## 2. Core User Workflow & Tabs
+## 2. Core User Workflow & Modes
 
-The app is structured around a left configuration sidebar and a main workspace with **3 primary view modes/tabs**:
+The app is structured around a mode-sensitive left configuration sidebar (which shows only the controls relevant to the active mode) and a main workspace with **4 primary view modes**:
 
-### Tab 1: Model & Slicing Setup (`Design / Slicer View`)
+### Mode 1: Slicer & Mesh Setup (`1. Slicer & Mesh Setup`)
 * **STL Import & Transform**:
   * Drag-and-drop `.stl` file loader (plus built-in procedural sample models like a Torus Knot, Abstract Wave Sculpture, and Geometric Bust for immediate testing).
   * **Dimensions & Scaling**: Set target sculpture height/width/depth in `mm` (uniform scaling).
@@ -91,18 +97,18 @@ The app is structured around a left configuration sidebar and a main workspace w
 * **Material & Layer Parameters**:
   * **Material Preset**: Cardboard (e.g., 3mm, 4mm, 6mm corrugated) or Plywood (e.g., 3mm, 5mm, 6mm, 12mm birch/oak).
   * **Layer Thickness (`mm`)**: Dynamically determines the number of slices based on model height.
-  * **Slice Offset**: Shift the starting slice plane (`0%` to `100%` of layer thickness) to avoid tiny orphan tip layers.
+  * **Connector Beams**: Configure and drag 3D structural spine beams directly inside the mesh.
 * **Live Slice Plane Overlay**:
   * Displays the translucent original STL mesh overlaid with glowing 2D intersection contour lines at every slice height.
 
-### Tab 2: 2D Slice Explorer (`Slices View`)
+### Mode 2: 2D Slice Blueprints (`2. 2D Slice Blueprints`)
 * **Interactive Layer Scrubbing**:
   * A slider and grid gallery allowing inspection of any individual layer (`Layer 1` to `Layer N`).
 * **2D Vector Preview**:
-  * Crisp 2D SVG canvas showing the active slice's outer cut boundary (solid line), inner holes (distinct color), and the ghost outline of the previous layer below it (`Layer N-1`) for glue/assembly alignment reference.
+  * Crisp 2D SVG canvas showing the active slice's outer cut boundary (solid line), inner holes (distinct color), rectangular connector beam slots, and the ghost outline of the previous layer below it (`Layer N-1`) for glue/assembly alignment reference.
   * Displays layer metadata: Layer index, Z-height (`mm`), bounding dimensions (`mm`), area, and island count.
 
-### Tab 3: 3D Sculpture Inspection Studio (`Inspection Tab`)
+### Mode 3: 3D Sculpture Inspection Studio (`3. 3D Sculpture Inspection Studio`)
 Converts every 2D slice polygon into a 3D extruded solid (`THREE.ExtrudeGeometry`) of thickness $T$ and stacks them into the final physical sculpture:
 * **Realistic Materials**:
   * **Plywood Material**: Warm birch/wood top face material with a darker laser-burnt edge color on the extruded sides.
@@ -116,6 +122,18 @@ Converts every 2D slice polygon into a 3D extruded solid (`THREE.ExtrudeGeometry
   * **Explode View Slider**: Smoothly spreads the layers apart vertically to inspect internal structure and assembly order.
   * **Layer Peeler / Assembly Stepper**: Slider to animate stacking from Layer 1 up to the top layer step-by-step.
   * **Highlight Selected Layer**: Click or hover a layer to highlight it in the 3D stack.
+
+### Mode 4: Multi-Sheet Compaction & Export Studio (`4. Export`)
+Dedicated mode for preparing and previewing physical laser-cutter / CNC cut sheets (see [`plans/features/export-studio-and-modes.md`](plans/features/export-studio-and-modes.md)):
+* **Physical Sheet Dimensions & Multi-Sheet Spillover**:
+  * Choose preset sheet sizes (e.g., `600 × 400 mm`, `900 × 600 mm`, `1220 × 610 mm`) or custom `Width × Height mm`, plus edge margin and part spacing.
+  * If all shapes don't fit on one sheet, automatically allocates multiple sheets (`Sheet 1`, `Sheet 2`, ...).
+* **Area-Optimizing 2D Compaction (Slices + Connector Beams)**:
+  * Packs all slice islands and same-sheet **Connector Beams** tightly by their bounding boxes (with optional `90°` rotation optimization) to minimize wasted material area.
+* **Interactive Layout Modification**:
+  * Users can drag/reposition or rotate individual parts on the sheet preview if they want to customize the layout, or click **Re-Compact** to re-optimize automatically.
+* **Cutting vs. Engraving Color Selection**:
+  * Select custom colors for **Outer Cut Paths**, **Inner Hole / Slot Cuts**, **Engraved Layer & Beam Labels**, and **Engraved Alignment Ghosts**, previewed live and exported to 1:1 mm `.SVG` and `.DXF`.
 
 ---
 
@@ -136,7 +154,8 @@ Converts every 2D slice polygon into a 3D extruded solid (`THREE.ExtrudeGeometry
 ├── PLAN.md                          # Main high-level architectural plan & requirements
 ├── plans/
 │   └── features/
-│       └── connector-beams.md       # Sub-plan: Same-sheet laser-cut connector beams / spines
+│       ├── connector-beams.md       # Sub-plan: Same-sheet laser-cut connector beams / spines
+│       └── export-studio-and-modes.md # Sub-plan: Mode-sensitive sidebar & Mode 4 multi-sheet export studio
 ├── index.html
 ├── package.json
 ├── tsconfig.json

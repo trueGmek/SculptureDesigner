@@ -4,6 +4,7 @@ import {
   ScanLine,
   FileSpreadsheet,
   Sparkles,
+  Download,
 } from 'lucide-react';
 import { useSculptureStore } from './store/useSculptureStore';
 import { ActiveTab } from './types/sculpture';
@@ -15,6 +16,7 @@ import { ExportPanel } from './components/Sidebar/ExportPanel';
 import { SlicerPreviewCanvas } from './components/Viewport3D/SlicerPreviewCanvas';
 import { SliceInspector2D } from './components/SliceExplorer2D/SliceInspector2D';
 import { InspectionStudioCanvas } from './components/Viewport3D/InspectionStudioCanvas';
+import { ExportSheetStudio2D } from './components/ExportStudio/ExportSheetStudio2D';
 
 export const App: React.FC = () => {
   const activeTab = useSculptureStore((s) => s.activeTab);
@@ -46,43 +48,36 @@ export const App: React.FC = () => {
       subtitle: 'Material & Lighting',
       icon: <Sparkles className="w-4 h-4" />,
     },
+    {
+      id: 'export',
+      label: '4. Export',
+      subtitle: 'Multi-Sheet Nesting & Laser Colors',
+      icon: <Download className="w-4 h-4" />,
+    },
   ];
 
   return (
     <div className="flex flex-col h-screen w-screen bg-zinc-950 text-zinc-100 overflow-hidden">
       {/* Top Studio Header & Navigation Tabs */}
-      <header className="h-14 shrink-0 px-5 bg-zinc-900/95 border-b border-zinc-800 flex items-center justify-between gap-4">
-        {/* Brand Title */}
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-md shadow-amber-500/20">
-            <Layers className="w-5 h-5 text-zinc-950 stroke-[2.4]" />
-          </div>
+      <header className="sd-h">
+        <div className="sd-brand">
+          <div className="sd-logo"><Layers /></div>
           <div>
-            <h1 className="text-sm font-bold tracking-tight text-white flex items-center gap-2">
-              SculptureDesigner
-              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                Cardboard & Plywood Studio
-              </span>
-            </h1>
-            <p className="text-[11px] text-zinc-400">
-              STL Layer Slicing, 2D Cut Blueprints & 3D Physical Lighting Studio
-            </p>
+            <div className="sd-title-row">
+              <span className="sd-wordmark-text">SculptureDesigner</span>
+              <span className="sd-badge">Cardboard & Plywood Studio</span>
+            </div>
+            <p className="sd-tagline">STL Layer Slicing, 2D Cut Blueprints & 3D Physical Lighting Studio</p>
           </div>
         </div>
-
-        {/* Center Main View Tabs */}
-        <nav className="flex items-center bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+        <nav className="sd-nav">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2.5 px-4 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                  isActive
-                    ? 'bg-amber-500 text-zinc-950 font-semibold shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-                }`}
+                className={`sd-tab${isActive ? ' is-active' : ''}`}
               >
                 {tab.icon}
                 <span>{tab.label}</span>
@@ -90,39 +85,53 @@ export const App: React.FC = () => {
             );
           })}
         </nav>
-
-        {/* Right Quick Summary Pill */}
-        <div className="hidden xl:flex items-center gap-3 text-xs bg-zinc-950 border border-zinc-800 px-3.5 py-1.5 rounded-lg">
-          <div>
-            <span className="text-zinc-500">Slices:</span>{' '}
-            <span className="font-mono font-bold text-amber-400">
-              {layers.length}
-            </span>
+        <div className="sd-stats">
+          <div className="sd-stat">
+            <span className="sd-stat-label">Slices</span>
+            <span className="sd-stat-value sd-stat-accent">{layers.length}</span>
           </div>
-          <div className="w-px h-3.5 bg-zinc-800" />
-          <div>
-            <span className="text-zinc-500">Sheet:</span>{' '}
-            <span className="font-mono text-zinc-200">
-              {layerThicknessMm.toFixed(1)}mm
-            </span>
+          <div className="sd-stat-div" />
+          <div className="sd-stat">
+            <span className="sd-stat-label">Sheet</span>
+            <span className="sd-stat-value">{layerThicknessMm.toFixed(1)}<span className="sd-unit">mm</span></span>
           </div>
         </div>
       </header>
 
-      {/* Main Workspace Area: Left Sidebar + Active Viewport */}
+      {/* Main Workspace Area: Mode-Sensitive Left Sidebar + Active Viewport */}
       <div className="flex-1 flex min-h-0">
-        {/* Left Control Sidebar */}
+        {/* Left Control Sidebar (Shows Only Settings Relevant to Active Mode) */}
         <aside className="w-80 shrink-0 bg-zinc-950 border-r border-zinc-800 flex flex-col">
           <div className="flex-1 overflow-y-auto p-4 space-y-6">
-            <ModelControls />
-            <div className="h-px bg-zinc-800/80" />
-            <SliceControls />
-            <div className="h-px bg-zinc-800/80" />
-            <BeamControls />
-            <div className="h-px bg-zinc-800/80" />
-            <LightingControls />
-            <div className="h-px bg-zinc-800/80" />
-            <ExportPanel />
+            {activeTab === 'setup' && (
+              <>
+                <ModelControls />
+                <div className="h-px bg-zinc-800/80" />
+                <SliceControls showSurfaceFinish={false} />
+                <div className="h-px bg-zinc-800/80" />
+                <BeamControls />
+              </>
+            )}
+
+            {activeTab === 'slices2d' && (
+              <>
+                <SliceControls showSurfaceFinish={false} />
+                <div className="h-px bg-zinc-800/80" />
+                <BeamControls />
+              </>
+            )}
+
+            {activeTab === 'inspection' && (
+              <>
+                <LightingControls />
+                <div className="h-px bg-zinc-800/80" />
+                <SliceControls showSurfaceFinish={true} />
+                <div className="h-px bg-zinc-800/80" />
+                <BeamControls />
+              </>
+            )}
+
+            {activeTab === 'export' && <ExportPanel />}
           </div>
         </aside>
 
@@ -131,6 +140,7 @@ export const App: React.FC = () => {
           {activeTab === 'setup' && <SlicerPreviewCanvas />}
           {activeTab === 'slices2d' && <SliceInspector2D />}
           {activeTab === 'inspection' && <InspectionStudioCanvas />}
+          {activeTab === 'export' && <ExportSheetStudio2D />}
         </main>
       </div>
     </div>

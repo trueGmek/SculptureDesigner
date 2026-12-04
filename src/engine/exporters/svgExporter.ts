@@ -1,8 +1,14 @@
 import {
   BeamCutProfile2D,
+  ExportSheetConfig,
+  PackedPartItem,
   Point2D,
   SliceLayer,
 } from '../../types/sculpture';
+import {
+  packPartsOntoSheets,
+  partPointToSheetPoint,
+} from './sheetPacker';
 
 export interface VectorExportOptions {
   includeLayerNumbers: boolean;
@@ -12,144 +18,155 @@ export interface VectorExportOptions {
   beamProfiles?: BeamCutProfile2D[];
 }
 
-function pointsToSvgPath(
+export function sheetPointsToSvgPath(
   points: Point2D[],
-  offsetX: number,
-  offsetY: number
+  part: PackedPartItem,
+  sheetOffsetY = 0
 ): string {
   if (points.length < 2) return '';
   const parts: string[] = [];
   for (let i = 0; i < points.length; i++) {
-    const x = (points[i].x + offsetX).toFixed(3);
-    const y = (-points[i].y + offsetY).toFixed(3); // Invert Y for standard 2D top-down view
-    parts.push(`${i === 0 ? 'M' : 'L'} ${x} ${y}`);
+    const sp = partPointToSheetPoint(points[i], part);
+    parts.push(
+      `${i === 0 ? 'M' : 'L'} ${sp.x.toFixed(3)} ${(sp.y + sheetOffsetY).toFixed(3)}`
+    );
   }
   parts.push('Z');
   return parts.join(' ');
 }
 
-export function generateSvgExport(
-  layers: SliceLayer[],
-  modelBounds: { width: number; depth: number },
-  options: VectorExportOptions
+/**
+ * Generates a 1:1 millimeter SVG for a single packed sheet (or all packed sheets stacked vertically)
+ * using the user's exact Cutting vs. Engraving colors and packed part placements.
+ */
+export function generatePackedSheetSvg(
+  packedParts: PackedPartItem[],
+  config: ExportSheetConfig,
+  targetSheetIndex?: number // If undefined, exports all sheets stacked vertically with a 20mm gap
 ): string {
-  if (layers.length === 0)
-    return '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
-
-  const cols = Math.max(1, options.columns);
-  const rows = Math.ceil(layers.length / cols);
-
-  const cellW = Math.ceil(modelBounds.width + options.paddingMm * 2);
-  const cellH = Math.ceil(modelBounds.depth + options.paddingMm * 2);
-
-  const beams = options.beamProfiles || [];
-  const maxBeamWidth = beams.reduce(
-    (m, b) => Math.max(m, b.bounds.width + options.paddingMm * 2),
-    0
+  const sheetCount = Math.max(
+    1,
+    packedParts.reduce((m, p) => Math.max(m, p.sheetIndex + 1), 1)
   );
-  const beamSectionHeight =
-    beams.length > 0
-      ? beams.reduce((acc, b) => acc + b.bounds.height + options.paddingMm, 15)
-      : 0;
+  const sheetIndices =
+    targetSheetIndex !== undefined
+      ? [targetSheetIndex]
+      : Array.from({ length: sheetCount }, (_, i) => i);
 
-  const totalW = Math.max(cols * cellW, Math.ceil(maxBeamWidth));
-  const totalH = rows * cellH + Math.ceil(beamSectionHeight);
+  const sheetGapMm = 20;
+  const totalW = config.sheetWidthMm;
+  const totalH =
+    sheetIndices.length * config.sheetHeightMm +
+    Math.max(0, sheetIndices.length - 1) * sheetGapMm;
 
+  const sheetBorders: string[] = [];
   const cutPaths: string[] = [];
   const holePaths: string[] = [];
   const ghostPaths: string[] = [];
   const labelElements: string[] = [];
 
-  layers.forEach((layer, idx) => {
-    const col = idx % cols;
-    const row = Math.floor(idx / cols);
+  sheetIndices.forEach((sIdx, renderIdx) => {
+    const offsetY = renderIdx * (config.sheetHeightMm + sheetGapMm);
+    const partsOnSheet = packedParts.filter((p) => p.sheetIndex === sIdx);
 
-    // Center of cell
-    const cx = col * cellW + cellW / 2;
-    const cy = row * cellH + cellH / 2;
+    // Optional visual sheet boundary reference comment / guide rect
+    sheetBorders.push(
+      `<rect x="0" y="${offsetY}" width="${config.sheetWidthMm}" height="${config.sheetHeightMm}" />`
+    );
 
-    // Optional alignment ghost of next layer (N+1) so you know where to glue the next piece on top
-    if (options.includeAlignmentGhost && idx + 1 < layers.length) {
-      const nextLayer = layers[idx + 1];
-      for (const isl of nextLayer.islands) {
-        const d = pointsToSvgPath(isl.outer.points, cx, cy);
-        if (d) ghostPaths.push(`<path d="${d}" />`);
+    for (const part of partsOnSheet) {
+      // 1. Optional Next-Layer Alignment Ghost
+      if (config.includeAlignmentGhost && part.ghostPaths.length > 0) {
+        for (const ghostPts of part.ghostPaths) {
+          const gd = sheetPointsToSvgPath(ghostPts, part, offsetY);
+          if (gd) ghostPaths.push(`<path d="${gd}" />`);
+        }
       }
-    }
 
-    // Cut contours
-    if (layer.islands.length > 0) {
-      layer.islands.forEach((isl, islIdx) => {
-        const outerD = pointsToSvgPath(isl.outer.points, cx, cy);
-        if (outerD) cutPaths.push(`<path d="${outerD}" />`);
+      // 2. Outer Cut Boundary (Slice Island or Connector Beam)
+      const outerD = sheetPointsToSvgPath(part.outerPoints, part, offsetY);
+      if (outerD) cutPaths.push(`<path d="${outerD}" />`);
 
-        for (const hole of isl.holes) {
-          const holeD = pointsToSvgPath(hole.points, cx, cy);
-          if (holeD) holePaths.push(`<path d="${holeD}" />`);
-        }
+      // 3. Inner Holes & Rectangular Beam Slots
+      for (const hole of part.holes) {
+        const hd = sheetPointsToSvgPath(hole.points, part, offsetY);
+        if (hd) holePaths.push(`<path d="${hd}" />`);
+      }
 
-        if (options.includeLayerNumbers) {
-          const lx = (isl.centroid.x + cx).toFixed(2);
-          const ly = (-isl.centroid.y + cy).toFixed(2);
-          const label =
-            layer.islands.length > 1
-              ? `${layer.index}.${islIdx + 1}`
-              : `${layer.index}`;
-          labelElements.push(
-            `<text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="central">${label}</text>`
-          );
-        }
-      });
-    } else {
-      // Fallback raw segments
-      for (const [p0, p1] of layer.rawSegments) {
-        cutPaths.push(
-          `<line x1="${(p0.x + cx).toFixed(3)}" y1="${(-p0.y + cy).toFixed(3)}" x2="${(p1.x + cx).toFixed(3)}" y2="${(-p1.y + cy).toFixed(3)}" />`
+      // 4. Engraved Layer / Beam Numbers
+      if (config.includeLayerNumbers) {
+        const lp = partPointToSheetPoint(part.labelPos, part);
+        const textVal = part.kind === 'beam' ? part.label : part.shortLabel;
+        const fontSize =
+          part.kind === 'beam'
+            ? Math.min(config.labelFontSizeMm, 3.4)
+            : config.labelFontSizeMm;
+        const rotAttr =
+          part.rotated90 && part.kind === 'beam'
+            ? ` transform="rotate(90 ${lp.x.toFixed(2)} ${(lp.y + offsetY).toFixed(2)})"`
+            : '';
+        labelElements.push(
+          `<text x="${lp.x.toFixed(2)}" y="${(lp.y + offsetY).toFixed(2)}" font-size="${fontSize.toFixed(1)}" text-anchor="middle" dominant-baseline="central"${rotAttr}>${textVal}</text>`
         );
       }
     }
   });
 
-  // Append Same-Sheet Laser-Cut Connector Beams at the bottom of the sheet
-  let currentBeamY = rows * cellH + options.paddingMm;
-  for (const beamProf of beams) {
-    const bx = options.paddingMm;
-    const by = currentBeamY + beamProf.bounds.height / 2;
-
-    const beamPathD = pointsToSvgPath(beamProf.outlinePoints, bx, by);
-    if (beamPathD) {
-      cutPaths.push(`<path d="${beamPathD}" />`);
-    }
-
-    if (options.includeLayerNumbers) {
-      const textX = (bx + beamProf.totalLengthMm * 0.42).toFixed(2);
-      const textY = by.toFixed(2);
-      labelElements.push(
-        `<text x="${textX}" y="${textY}" text-anchor="middle" dominant-baseline="central">${beamProf.label}</text>`
-      );
-    }
-
-    currentBeamY += beamProf.bounds.height + options.paddingMm;
-  }
-
   return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!-- Generated by SculptureDesigner (1:1 Millimeter Scale) -->
-<!-- Red (#FF0000): Outer Cut Lines & Connector Beams | Blue (#0066FF): Inner Holes & Beam Registration Slots | Green (#00AA44): Alignment Marks | Black (#000000): Engraved Labels -->
+<!-- Sheet Size: ${config.sheetWidthMm} x ${config.sheetHeightMm} mm | Outer Cut: ${config.outerCutColor} | Inner Holes/Slots Cut: ${config.innerCutColor} | Engrave Labels: ${config.engraveLabelColor} | Alignment Marks: ${config.engraveAlignColor} -->
 <svg xmlns="http://www.w3.org/2000/svg"
      width="${totalW}mm"
      height="${totalH}mm"
      viewBox="0 0 ${totalW} ${totalH}">
-  <g id="ALIGNMENT_GUIDES" fill="none" stroke="#00AA44" stroke-width="0.2" stroke-dasharray="1.5,1.5">
+  <g id="SHEET_BOUNDARY_REFERENCE" fill="none" stroke="#94a3b8" stroke-width="0.15" stroke-dasharray="3,3">
+    ${sheetBorders.join('\n    ')}
+  </g>
+  <g id="ALIGNMENT_GUIDES_ENGRAVE" fill="none" stroke="${config.engraveAlignColor}" stroke-width="0.2" stroke-dasharray="1.5,1.5">
     ${ghostPaths.join('\n    ')}
   </g>
-  <g id="INNER_HOLES_AND_BEAM_SLOTS_CUT" fill="none" stroke="#0066FF" stroke-width="0.25">
+  <g id="INNER_HOLES_AND_BEAM_SLOTS_CUT" fill="none" stroke="${config.innerCutColor}" stroke-width="0.25">
     ${holePaths.join('\n    ')}
   </g>
-  <g id="OUTER_CONTOURS_AND_BEAMS_CUT" fill="none" stroke="#FF0000" stroke-width="0.25">
+  <g id="OUTER_CONTOURS_AND_BEAMS_CUT" fill="none" stroke="${config.outerCutColor}" stroke-width="0.25">
     ${cutPaths.join('\n    ')}
   </g>
-  <g id="LAYER_NUMBERS_ENGRAVE" fill="#000000" font-family="monospace, sans-serif" font-size="4.0">
+  <g id="LAYER_NUMBERS_ENGRAVE" fill="${config.engraveLabelColor}" font-family="monospace, sans-serif" font-size="${config.labelFontSizeMm.toFixed(1)}">
     ${labelElements.join('\n    ')}
   </g>
 </svg>`;
+}
+
+/**
+ * Legacy helper that packs on-the-fly if called with raw layers
+ */
+export function generateSvgExport(
+  layers: SliceLayer[],
+  _modelBounds: { width: number; depth: number },
+  options: VectorExportOptions
+): string {
+  const defaultConfig: ExportSheetConfig = {
+    presetId: '600x400',
+    sheetWidthMm: 600,
+    sheetHeightMm: 400,
+    marginMm: options.paddingMm,
+    partSpacingMm: 4,
+    allowRotation90: true,
+    includeBeams: Boolean(
+      options.beamProfiles && options.beamProfiles.length > 0
+    ),
+    includeLayerNumbers: options.includeLayerNumbers,
+    includeAlignmentGhost: options.includeAlignmentGhost,
+    labelFontSizeMm: 4.0,
+    outerCutColor: '#FF0000',
+    innerCutColor: '#0066FF',
+    engraveLabelColor: '#000000',
+    engraveAlignColor: '#00AA44',
+  };
+  const { packedParts } = packPartsOntoSheets(
+    layers,
+    options.beamProfiles || [],
+    defaultConfig
+  );
+  return generatePackedSheetSvg(packedParts, defaultConfig);
 }

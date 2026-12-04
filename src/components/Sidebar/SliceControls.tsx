@@ -5,7 +5,9 @@ import {
   useSculptureStore,
 } from '../../store/useSculptureStore';
 
-export const SliceControls: React.FC = () => {
+export const SliceControls: React.FC<{ showSurfaceFinish?: boolean }> = ({
+  showSurfaceFinish = true,
+}) => {
   const selectedPresetId = useSculptureStore((s) => s.selectedPresetId);
   const layerThicknessMm = useSculptureStore((s) => s.layerThicknessMm);
   const faceColor = useSculptureStore((s) => s.faceColor);
@@ -98,33 +100,35 @@ export const SliceControls: React.FC = () => {
         </div>
       </div>
 
-      {/* Surface & Laser-Cut Edge Color Pickers */}
-      <div className="bg-zinc-900/70 border border-zinc-800/80 rounded-lg p-3 space-y-2">
-        <div className="text-xs text-zinc-300 font-medium flex items-center gap-1.5">
-          <Palette className="w-3.5 h-3.5 text-amber-400" />
-          Surface & Cut-Edge Finish
+      {/* Surface & Laser-Cut Edge Color Pickers (relevant in 3D Physical Studio) */}
+      {showSurfaceFinish && (
+        <div className="bg-zinc-900/70 border border-zinc-800/80 rounded-lg p-3 space-y-2">
+          <div className="text-xs text-zinc-300 font-medium flex items-center gap-1.5">
+            <Palette className="w-3.5 h-3.5 text-amber-400" />
+            Surface & Cut-Edge Finish
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-md px-2.5 py-1.5 text-xs cursor-pointer">
+              <input
+                type="color"
+                value={faceColor}
+                onChange={(e) => setCustomColors(e.target.value, edgeColor)}
+                className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+              />
+              <span className="text-zinc-300 text-[11px]">Top Face</span>
+            </label>
+            <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-md px-2.5 py-1.5 text-xs cursor-pointer">
+              <input
+                type="color"
+                value={edgeColor}
+                onChange={(e) => setCustomColors(faceColor, e.target.value)}
+                className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+              />
+              <span className="text-zinc-300 text-[11px]">Cut Edge</span>
+            </label>
+          </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-md px-2.5 py-1.5 text-xs cursor-pointer">
-            <input
-              type="color"
-              value={faceColor}
-              onChange={(e) => setCustomColors(e.target.value, edgeColor)}
-              className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
-            />
-            <span className="text-zinc-300 text-[11px]">Top Face</span>
-          </label>
-          <label className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-md px-2.5 py-1.5 text-xs cursor-pointer">
-            <input
-              type="color"
-              value={edgeColor}
-              onChange={(e) => setCustomColors(faceColor, e.target.value)}
-              className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
-            />
-            <span className="text-zinc-300 text-[11px]">Cut Edge</span>
-          </label>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
