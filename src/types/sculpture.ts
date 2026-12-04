@@ -72,7 +72,7 @@ export interface MaterialPreset {
   roughness: number;
 }
 
-export type SampleModelId = 'torus-knot' | 'twisted-tower' | 'sculptural-vase' | 'abstract-figure' | 'custom-stl';
+export type SampleModelId = 'torus-knot' | 'twisted-tower' | 'sculptural-vase' | 'abstract-figure' | 'tori-gate' | 'custom-stl';
 
 export interface ModelTransform {
   targetHeightMm: number; // Target physical height in mm

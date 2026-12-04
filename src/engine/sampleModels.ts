@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { SampleModelId } from '../types/sculpture';
+
+const toriGateStlUrl = new URL('../../tori_gate.stl', import.meta.url).href;
 
 export interface SampleModelOption {
   id: SampleModelId;
@@ -28,7 +31,32 @@ export const SAMPLE_MODELS: SampleModelOption[] = [
     name: 'Abstract Organic Bust',
     description: 'Smooth double-lobed biomorphic sculpture ideal for plywood layers',
   },
+  {
+    id: 'tori-gate',
+    name: 'Torii Gate',
+    description: 'Traditional Japanese Shinto gate with dual columns and curved lintel',
+  },
 ];
+
+let cachedToriGateGeometry: THREE.BufferGeometry | null = null;
+
+export async function loadToriGateGeometry(): Promise<THREE.BufferGeometry> {
+  if (cachedToriGateGeometry) {
+    return cachedToriGateGeometry.clone();
+  }
+  const response = await fetch(toriGateStlUrl);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch tori_gate.stl: ${response.statusText}`);
+  }
+  const buffer = await response.arrayBuffer();
+  const loader = new STLLoader();
+  const geom = loader.parse(buffer);
+  // Rotate from Z-up STL space into Three.js Y-up space to match built-in sample models
+  geom.rotateX(Math.PI / 2);
+  geom.computeVertexNormals();
+  cachedToriGateGeometry = geom;
+  return geom.clone();
+}
 
 export function createSampleGeometry(id: SampleModelId): THREE.BufferGeometry {
   switch (id) {

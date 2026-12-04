@@ -15,7 +15,7 @@ import {
   SliceLayer,
 } from '../types/sculpture';
 import { SHEET_SIZE_PRESETS } from '../engine/exporters/sheetPacker';
-import { createSampleGeometry } from '../engine/sampleModels';
+import { createSampleGeometry, loadToriGateGeometry } from '../engine/sampleModels';
 import { sliceGeometry } from '../engine/slicer';
 import {
   applyBeamsToLayers,
@@ -251,6 +251,29 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
   setActiveTab: (tab) => set({ activeTab: tab }),
 
   loadSampleModel: (id) => {
+    if (id === 'tori-gate') {
+      loadToriGateGeometry()
+        .then((geom) => {
+          set((state) => ({
+            sampleId: id,
+            customFileName: null,
+            sourceGeometry: geom,
+            transform: {
+              ...state.transform,
+              slicingAxis: 'Y',
+              rotateXDeg: 0,
+              rotateYDeg: 0,
+              rotateZDeg: 0,
+            },
+          }));
+          get().reslice(true);
+        })
+        .catch((err) => {
+          console.error('Failed to load Torii Gate model:', err);
+        });
+      return;
+    }
+
     const geom = createSampleGeometry(id);
     set((state) => ({
       sampleId: id,
