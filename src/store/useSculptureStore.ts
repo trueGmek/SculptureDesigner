@@ -10,6 +10,7 @@ import {
   MaterialPreset,
   ModelTransform,
   PartPlacementOverride,
+  Point2D,
   SampleModelId,
   SliceLayer,
 } from '../types/sculpture';
@@ -108,6 +109,7 @@ interface SculptureState {
 
   exportConfig: ExportSheetConfig;
   partOverrides: Record<string, PartPlacementOverride>;
+  labelOverrides: Record<string, Point2D>;
   activeExportSheetIndex: number;
   selectedExportPartId: string | null;
 
@@ -132,6 +134,9 @@ interface SculptureState {
   selectExportSheetPreset: (presetId: string) => void;
   setPartOverride: (partId: string, override: PartPlacementOverride) => void;
   resetPartOverrides: () => void;
+  setLabelOverride: (partId: string, pos: Point2D) => void;
+  resetLabelOverride: (partId: string) => void;
+  resetLabelOverrides: () => void;
   setActiveExportSheetIndex: (sheetIndex: number) => void;
   setSelectedExportPartId: (partId: string | null) => void;
   reslice: (recomputeBeams?: boolean) => void;
@@ -239,6 +244,7 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
 
   exportConfig: initialExportConfig,
   partOverrides: {},
+  labelOverrides: {},
   activeExportSheetIndex: 0,
   selectedExportPartId: null,
 
@@ -551,6 +557,28 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
     });
   },
 
+  setLabelOverride: (partId, pos) => {
+    set((state) => ({
+      labelOverrides: {
+        ...state.labelOverrides,
+        [partId]: { x: pos.x, y: pos.y },
+      },
+    }));
+  },
+
+  resetLabelOverride: (partId) => {
+    set((state) => {
+      if (!state.labelOverrides[partId]) return state;
+      const next = { ...state.labelOverrides };
+      delete next[partId];
+      return { labelOverrides: next };
+    });
+  },
+
+  resetLabelOverrides: () => {
+    set({ labelOverrides: {} });
+  },
+
   setActiveExportSheetIndex: (sheetIndex) => {
     set({ activeExportSheetIndex: Math.max(0, sheetIndex) });
   },
@@ -605,6 +633,7 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       boundingSize: res.boundingSize,
       selectedLayerIndex: Math.min(selectedLayerIndex, Math.max(1, newCount)),
       partOverrides: {},
+      labelOverrides: {},
       activeExportSheetIndex: 0,
       lighting: {
         ...state.lighting,

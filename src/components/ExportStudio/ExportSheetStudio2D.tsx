@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RotateCw,
   RotateCcw,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useSculptureStore } from '../../store/useSculptureStore';
 import {
+  estimateLabelBoxMm,
   packPartsOntoSheets,
   partPointToSheetPoint,
 } from '../../engine/exporters/sheetPacker';
@@ -26,6 +27,7 @@ export const ExportSheetStudio2D: React.FC = () => {
   const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
   const exportConfig = useSculptureStore((s) => s.exportConfig);
   const partOverrides = useSculptureStore((s) => s.partOverrides);
+  const labelOverrides = useSculptureStore((s) => s.labelOverrides);
   const activeExportSheetIndex = useSculptureStore(
     (s) => s.activeExportSheetIndex
   );
@@ -33,6 +35,8 @@ export const ExportSheetStudio2D: React.FC = () => {
 
   const setPartOverride = useSculptureStore((s) => s.setPartOverride);
   const resetPartOverrides = useSculptureStore((s) => s.resetPartOverrides);
+  const setLabelOverride = useSculptureStore((s) => s.setLabelOverride);
+  const resetLabelOverride = useSculptureStore((s) => s.resetLabelOverride);
   const setActiveExportSheetIndex = useSculptureStore(
     (s) => s.setActiveExportSheetIndex
   );
@@ -42,6 +46,23 @@ export const ExportSheetStudio2D: React.FC = () => {
 
   const [zoom, setZoom] = useState(1.0);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+
+  // Ctrl/Cmd + wheel zooms the sheet canvas without hijacking normal scrolling.
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setZoom((z) => {
+        const next = z * (e.deltaY < 0 ? 1.12 : 1 / 1.12);
+        return Math.min(3, Math.max(0.5, +next.toFixed(2)));
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
   const [draggingState, setDraggingState] = useState<{
     partId: string;
     startClientX: number;
@@ -52,6 +73,19 @@ export const ExportSheetStudio2D: React.FC = () => {
     sheetIndex: number;
   } | null>(null);
 
+  const [labelDraggingState, setLabelDraggingState] = useState<{
+    partId: string;
+    startClientX: number;
+    startClientY: number;
+    initialLocalX: number;
+    initialLocalY: number;
+    rotated90: boolean;
+    localWidthMm: number;
+    localHeightMm: number;
+    labelWidthMm: number;
+    labelHeightMm: number;
+  } | null>(null);
+
   const packingResult = useMemo(() => {
     const activeBeams =
       beamConfig.enabled && exportConfig.includeBeams ? beamCutProfiles : [];
@@ -59,7 +93,8 @@ export const ExportSheetStudio2D: React.FC = () => {
       layers,
       activeBeams,
       exportConfig,
-      partOverrides
+      partOverrides,
+      labelOverrides
     );
   }, [
     layers,
@@ -67,6 +102,7 @@ export const ExportSheetStudio2D: React.FC = () => {
     exportConfig,
     beamCutProfiles,
     partOverrides,
+    labelOverrides,
   ]);
 
   const currentSheetIndex = Math.min(
@@ -109,6 +145,43 @@ export const ExportSheetStudio2D: React.FC = () => {
     };
   };
 
+  const getPartLabelText = (part: PackedPartItem) =>
+    part.kind === 'beam' ? part.label : `#${part.shortLabel}`;
+
+  const getPartLabelFontSize = (part: PackedPartItem) =>
+    part.kind === 'beam'
+      ? Math.min(exportConfig.labelFontSizeMm, 3.4)
+      : exportConfig.labelFontSizeMm;
+
+  const handleLabelPointerDown = (
+    e: React.PointerEvent,
+    part: PackedPartItem
+  ) => {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setSelectedExportPartId(part.partId);
+
+    const localWidthMm = part.rotated90 ? part.heightMm : part.widthMm;
+    const localHeightMm = part.rotated90 ? part.widthMm : part.heightMm;
+    const box = estimateLabelBoxMm(
+      getPartLabelText(part),
+      getPartLabelFontSize(part)
+    );
+
+    setLabelDraggingState({
+      partId: part.partId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      initialLocalX: part.labelPos.x,
+      initialLocalY: part.labelPos.y,
+      rotated90: part.rotated90,
+      localWidthMm,
+      localHeightMm,
+      labelWidthMm: box.widthMm,
+      labelHeightMm: box.heightMm,
+    });
+  };
+
   const handlePartPointerDown = (
     e: React.PointerEvent,
     part: PackedPartItem
@@ -128,6 +201,50 @@ export const ExportSheetStudio2D: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (labelDraggingState) {
+      const dxPx = e.clientX - labelDraggingState.startClientX;
+      const dyPx = e.clientY - labelDraggingState.startClientY;
+      // Ignore the tiny jitter of a plain click so it doesn't create an override.
+      if (Math.hypot(dxPx, dyPx) < 2) return;
+
+      const { dxMm, dyMm } = clientDeltaToMm(dxPx, dyPx);
+
+      // Convert sheet-space movement into the part's unrotated local space.
+      const localDX = labelDraggingState.rotated90 ? dyMm : dxMm;
+      const localDY = labelDraggingState.rotated90 ? -dxMm : dyMm;
+
+      const insetX = Math.min(
+        labelDraggingState.localWidthMm / 2,
+        labelDraggingState.labelWidthMm / 2 + 0.5
+      );
+      const insetY = Math.min(
+        labelDraggingState.localHeightMm / 2,
+        labelDraggingState.labelHeightMm / 2 + 0.5
+      );
+      const minX = insetX;
+      const maxX = Math.max(minX, labelDraggingState.localWidthMm - insetX);
+      const minY = insetY;
+      const maxY = Math.max(minY, labelDraggingState.localHeightMm - insetY);
+
+      const nextX =
+        Math.round(
+          Math.max(
+            minX,
+            Math.min(maxX, labelDraggingState.initialLocalX + localDX)
+          ) * 2
+        ) / 2;
+      const nextY =
+        Math.round(
+          Math.max(
+            minY,
+            Math.min(maxY, labelDraggingState.initialLocalY + localDY)
+          ) * 2
+        ) / 2;
+
+      setLabelOverride(labelDraggingState.partId, { x: nextX, y: nextY });
+      return;
+    }
+
     if (!draggingState) return;
     const { dxMm, dyMm } = clientDeltaToMm(
       e.clientX - draggingState.startClientX,
@@ -145,9 +262,8 @@ export const ExportSheetStudio2D: React.FC = () => {
   };
 
   const handlePointerUp = () => {
-    if (draggingState) {
-      setDraggingState(null);
-    }
+    if (draggingState) setDraggingState(null);
+    if (labelDraggingState) setLabelDraggingState(null);
   };
 
   const handleRotateSelectedPart = () => {
@@ -281,7 +397,7 @@ export const ExportSheetStudio2D: React.FC = () => {
           {/* Zoom Controls */}
           <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-md p-0.5">
             <button
-              onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.2).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.2).toFixed(2)))}
               className="p-1 rounded hover:bg-zinc-800 text-zinc-300 cursor-pointer"
               title="Zoom Out"
             >
@@ -291,7 +407,7 @@ export const ExportSheetStudio2D: React.FC = () => {
               {Math.round(zoom * 100)}%
             </span>
             <button
-              onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.2).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
               className="p-1 rounded hover:bg-zinc-800 text-zinc-300 cursor-pointer"
               title="Zoom In"
             >
@@ -326,7 +442,8 @@ export const ExportSheetStudio2D: React.FC = () => {
 
       {/* Main Interactive Sheet Canvas */}
       <div
-        className="flex-1 relative overflow-auto flex items-center justify-center p-6 bg-[#0a0e14]"
+        ref={canvasRef}
+        className="flex-1 relative overflow-auto flex p-6 bg-[#0a0e14]"
         onPointerDown={() => setSelectedExportPartId(null)}
       >
         <div
@@ -334,12 +451,12 @@ export const ExportSheetStudio2D: React.FC = () => {
             width: `${Math.round(100 * zoom)}%`,
             height: `${Math.round(100 * zoom)}%`,
           }}
-          className="flex items-center justify-center min-w-[420px] min-h-[320px]"
+          className="m-auto shrink-0 flex items-center justify-center"
         >
           <svg
             ref={svgRef}
             viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`}
-            className="w-full h-full max-w-[1150px] max-h-[820px] drop-shadow-2xl"
+            className="w-full h-full drop-shadow-2xl"
           >
             <defs>
               <pattern
@@ -446,14 +563,6 @@ export const ExportSheetStudio2D: React.FC = () => {
                 ...holeDs.map((h) => h.d),
               ].join(' ');
 
-              const lp = partPointToSheetPoint(part.labelPos, part);
-              const labelText =
-                part.kind === 'beam' ? part.label : `#${part.shortLabel}`;
-              const displayLabelColor =
-                exportConfig.engraveLabelColor.toLowerCase() === '#000000'
-                  ? '#f8fafc'
-                  : exportConfig.engraveLabelColor;
-
               return (
                 <g
                   key={part.partId}
@@ -525,33 +634,74 @@ export const ExportSheetStudio2D: React.FC = () => {
                     />
                   ))}
 
-                  {/* Engraved Layer / Beam Number */}
-                  {exportConfig.includeLayerNumbers && (
+                </g>
+              );
+            })}
+
+            {/* Engraved Layer / Beam Numbers (separate draggable layer, drawn on top) */}
+            {exportConfig.includeLayerNumbers &&
+              partsOnCurrentSheet.map((part) => {
+                const isSelected = part.partId === selectedExportPartId;
+                const lp = partPointToSheetPoint(part.labelPos, part);
+                const labelText = getPartLabelText(part);
+                const fontSize = getPartLabelFontSize(part);
+                const box = estimateLabelBoxMm(labelText, fontSize);
+                const displayLabelColor =
+                  exportConfig.engraveLabelColor.toLowerCase() === '#000000'
+                    ? '#f8fafc'
+                    : exportConfig.engraveLabelColor;
+
+                return (
+                  <g
+                    key={`label-${part.partId}`}
+                    transform={
+                      part.rotated90 && part.kind === 'beam'
+                        ? `rotate(90 ${lp.x} ${lp.y})`
+                        : undefined
+                    }
+                    onPointerDown={(e) => handleLabelPointerDown(e, part)}
+                    className="cursor-move"
+                  >
+                    {/* Generous invisible hit area so the tiny number is easy to grab */}
+                    <rect
+                      x={lp.x - box.widthMm / 2 - 0.9}
+                      y={lp.y - box.heightMm / 2 - 0.9}
+                      width={box.widthMm + 1.8}
+                      height={box.heightMm + 1.8}
+                      fill="transparent"
+                      stroke="none"
+                      style={{ pointerEvents: 'all' }}
+                    />
+                    {isSelected && (
+                      <rect
+                        x={lp.x - box.widthMm / 2 - 1}
+                        y={lp.y - box.heightMm / 2 - 1}
+                        width={box.widthMm + 2}
+                        height={box.heightMm + 2}
+                        fill="rgba(56, 189, 248, 0.12)"
+                        stroke="#38bdf8"
+                        strokeWidth={0.4}
+                        strokeDasharray="1.5,1"
+                        rx={1}
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
                     <text
                       x={lp.x}
                       y={lp.y}
                       textAnchor="middle"
                       dominantBaseline="central"
                       fill={displayLabelColor}
-                      fontSize={
-                        part.kind === 'beam'
-                          ? Math.min(exportConfig.labelFontSizeMm, 3.4)
-                          : exportConfig.labelFontSizeMm
-                      }
+                      fontSize={fontSize}
                       fontFamily="monospace"
                       fontWeight="bold"
-                      transform={
-                        part.rotated90 && part.kind === 'beam'
-                          ? `rotate(90 ${lp.x} ${lp.y})`
-                          : undefined
-                      }
+                      style={{ pointerEvents: 'none' }}
                     >
                       {labelText}
                     </text>
-                  )}
-                </g>
-              );
-            })}
+                  </g>
+                );
+              })}
           </svg>
         </div>
 
@@ -615,9 +765,12 @@ export const ExportSheetStudio2D: React.FC = () => {
               </span>
             </div>
           )}
-          <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800 flex items-center gap-1.5">
-            <Move className="w-3 h-3 text-amber-400" />
-            Drag any shape on the sheet to customize its position
+          <div className="text-[11px] text-zinc-400 pt-1 border-t border-zinc-800 flex items-start gap-1.5">
+            <Move className="w-3 h-3 mt-0.5 shrink-0 text-amber-400" />
+            <span>
+              Drag a part to move it · drag its engraved number to reposition it
+              off holes
+            </span>
           </div>
         </div>
 
@@ -665,6 +818,24 @@ export const ExportSheetStudio2D: React.FC = () => {
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800">
+              <span className="text-[11px] text-zinc-400">Engraved label</span>
+              {labelOverrides[selectedPart.partId] ? (
+                <button
+                  onClick={() => resetLabelOverride(selectedPart.partId)}
+                  className="flex items-center gap-1 py-1 px-2 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] transition cursor-pointer"
+                  title="Return this label to its auto-placed position clear of holes"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset position
+                </button>
+              ) : (
+                <span className="text-[10px] text-zinc-500">
+                  Drag the number to move it
+                </span>
               )}
             </div>
 

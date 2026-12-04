@@ -9,6 +9,7 @@ import {
   Sparkles,
   GitCommitVertical,
   RotateCw,
+  RotateCcw,
   Scissors,
 } from 'lucide-react';
 import { useSculptureStore } from '../../store/useSculptureStore';
@@ -28,6 +29,7 @@ export const ExportPanel: React.FC = () => {
   const beamCutProfiles = useSculptureStore((s) => s.beamCutProfiles);
   const exportConfig = useSculptureStore((s) => s.exportConfig);
   const partOverrides = useSculptureStore((s) => s.partOverrides);
+  const labelOverrides = useSculptureStore((s) => s.labelOverrides);
   const activeExportSheetIndex = useSculptureStore(
     (s) => s.activeExportSheetIndex
   );
@@ -37,6 +39,7 @@ export const ExportPanel: React.FC = () => {
     (s) => s.selectExportSheetPreset
   );
   const resetPartOverrides = useSculptureStore((s) => s.resetPartOverrides);
+  const resetLabelOverrides = useSculptureStore((s) => s.resetLabelOverrides);
 
   const packingResult = useMemo(() => {
     const activeBeams =
@@ -45,7 +48,8 @@ export const ExportPanel: React.FC = () => {
       layers,
       activeBeams,
       exportConfig,
-      partOverrides
+      partOverrides,
+      labelOverrides
     );
   }, [
     layers,
@@ -53,6 +57,7 @@ export const ExportPanel: React.FC = () => {
     exportConfig,
     beamCutProfiles,
     partOverrides,
+    labelOverrides,
   ]);
 
   const currentSheetIndex = Math.min(
@@ -99,6 +104,7 @@ export const ExportPanel: React.FC = () => {
   };
 
   const overrideCount = Object.keys(partOverrides).length;
+  const labelOverrideCount = Object.keys(labelOverrides).length;
 
   return (
     <div className="space-y-4">
@@ -397,6 +403,25 @@ export const ExportPanel: React.FC = () => {
                       {exportConfig.labelFontSizeMm.toFixed(1)}mm
                     </span>
                   </div>
+                </div>
+              )}
+
+              {exportConfig.includeLayerNumbers && (
+                <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-zinc-900">
+                  <span className="flex items-center gap-1 text-zinc-500">
+                    <Sparkles className="w-3 h-3 text-emerald-400" />
+                    Auto-placed clear of holes
+                  </span>
+                  {labelOverrideCount > 0 && (
+                    <button
+                      onClick={resetLabelOverrides}
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition cursor-pointer"
+                      title="Return all labels to their auto-placed positions clear of holes"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset {labelOverrideCount}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
