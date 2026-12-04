@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "1.0",
+  "projectName": "gallery-twisted-tower",
+  "savedAt": "2026-12-04T12:00:00.000Z",
+  "humanReadable": true,
+  "_llmContext": {
+    "description": "SculptureDesigner project file. Edit model.transform, material, beamSystem.beams, or exportStudio to modify the sculpture. _llmContext is read-only reference metadata generated on save.",
+    "unitsAndCoordinates": {
+      "linearUnit": "mm",
+      "rotationUnit": "degrees (-180 to 180)",
+      "layerIndexing": "1-based (1 to totalLayers)",
+      "beamAngleDeg": "0 (slot width along X) | 90 (slot width along Y)"
+    },
+    "computedMetrics": {
+      "boundingSizeMm": {
+        "x": 92.45,
+        "y": 92.45,
+        "z": 160
+      },
+      "totalLayers": 20,
+      "layerSummary": []
+    }
+  },
+  "model": {
+    "sampleId": "twisted-tower",
+    "customFileName": null,
+    "transform": {
+      "targetHeightMm": 160,
+      "rotateXDeg": 0,
+      "rotateYDeg": 25,
+      "rotateZDeg": 0,
+      "slicingAxis": "Y",
+      "sliceOffsetRatio": 0.5
+    }
+  },
+  "material": {
+    "selectedPresetId": "cardboard-4mm",
+    "layerThicknessMm": 8,
+    "faceColor": "#c89d6c",
+    "edgeColor": "#7d5630",
+    "materialRoughness": 0.88
+  },
+  "beamSystem": {
+    "config": {
+      "enabled": true,
+      "beamWidthMm": 11,
+      "clearanceMm": 0.08,
+      "minWallMarginMm": 2.5,
+      "showBeamsIn3D": true
+    },
+    "beams": [
+      {
+        "id": "A",
+        "x": -4.5,
+        "y": 3.25,
+        "angleDeg": 90,
+        "widthMm": 11,
+        "startLayer": 1,
+        "endLayer": 20
+      },
+      {
+        "id": "B",
+        "x": 8,
+        "y": -5,
+        "angleDeg": 0,
+        "widthMm": 11,
+        "startLayer": 2,
+        "endLayer": 18
+      }
+    ]
+  },
+  "exportStudio": {
+    "config": {
+      "presetId": "900x600",
+      "sheetWidthMm": 900,
+      "sheetHeightMm": 600,
+      "marginMm": 6,
+      "partSpacingMm": 5,
+      "allowRotation90": true,
+      "includeBeams": true,
+      "includeLayerNumbers": true,
+      "includeAlignmentGhost": false,
+      "labelFontSizeMm": 4.5,
+      "outerCutColor": "#FF0000",
+      "innerCutColor": "#0066FF",
+      "engraveLabelColor": "#111111",
+      "engraveAlignColor": "#00AA44"
+    },
+    "partOverrides": {
+      "beam-A": {
+        "sheetIndex": 0,
+        "x": 24.5,
+        "y": 18.25,
+        "rotated90": true
+      },
+      "layer-1-isl-0": {
+        "sheetIndex": 0,
+        "x": 120,
+        "y": 40,
+        "rotated90": false
+      }
+    },
+    "labelOverrides": {
+      "layer-1-isl-0": {
+        "x": 15.5,
+        "y": 22.75
+      }
+    }
+  },
+  "workspace": {
+    "activeTab": "inspection",
+    "selectedLayerIndex": 5,
+    "showGhostLayer2D": true,
+    "lighting": {
+      "azimuth": 60,
+      "elevation": 45,
+      "intensity": 2.8,
+      "ambientIntensity": 0.6,
+      "lightColor": "#fff5e4",
+      "environmentPreset": "dramatic",
+      "showShadows": true,
+      "explodeFactor": 0.4,
+      "maxVisibleLayer": 20,
+      "autoRotate": true,
+      "showWireframeEdges": false
+    }
+  }
+}

@@ -12,6 +12,7 @@ import {
   PartPlacementOverride,
   Point2D,
   SampleModelId,
+  SculptureProjectFile,
   SliceLayer,
 } from '../types/sculpture';
 import { SHEET_SIZE_PRESETS } from '../engine/exporters/sheetPacker';
@@ -81,6 +82,10 @@ export const MATERIAL_PRESETS: MaterialPreset[] = [
 ];
 
 interface SculptureState {
+  projectName: string;
+  humanReadableSave: boolean;
+  pendingCustomStlFileName: string | null;
+
   activeTab: ActiveTab;
   sampleId: SampleModelId;
   customFileName: string | null;
@@ -114,9 +119,17 @@ interface SculptureState {
   selectedExportPartId: string | null;
 
   // Actions
+  setProjectName: (name: string) => void;
+  setHumanReadableSave: (flag: boolean) => void;
+  dismissPendingCustomStl: () => void;
+  loadProjectData: (project: SculptureProjectFile) => void;
   setActiveTab: (tab: ActiveTab) => void;
   loadSampleModel: (id: SampleModelId) => void;
-  loadCustomStlGeometry: (geometry: THREE.BufferGeometry, fileName: string) => void;
+  loadCustomStlGeometry: (
+    geometry: THREE.BufferGeometry,
+    fileName: string,
+    preserveProjectState?: boolean
+  ) => void;
   updateTransform: (partial: Partial<ModelTransform>) => void;
   selectMaterialPreset: (presetId: string) => void;
   setLayerThicknessMm: (thickness: number) => void;
@@ -201,6 +214,10 @@ const initialBeamProfiles = generateBeamCutProfiles(
 );
 
 export const useSculptureStore = create<SculptureState>((set, get) => ({
+  projectName: 'twisted-tower',
+  humanReadableSave: true,
+  pendingCustomStlFileName: null,
+
   activeTab: 'setup',
   sampleId: 'twisted-tower',
   customFileName: null,
@@ -248,6 +265,125 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
   activeExportSheetIndex: 0,
   selectedExportPartId: null,
 
+  setProjectName: (name) => set({ projectName: name }),
+  setHumanReadableSave: (flag) => set({ humanReadableSave: flag }),
+  dismissPendingCustomStl: () => set({ pendingCustomStlFileName: null }),
+
+  loadProjectData: (project) => {
+    const applyLoadedStateWithGeometry = (
+      geom: THREE.BufferGeometry,
+      missingStlFile: string | null
+    ) => {
+      const { transform } = project.model;
+      const { layerThicknessMm } = project.material;
+      const { config: beamConfig, beams: savedBeams } = project.beamSystem;
+
+      const sliceRes = sliceGeometry(geom, transform, layerThicknessMm);
+      const totalLayers = sliceRes.layers.length;
+
+      const clampedBeams: ConnectorBeam[] = savedBeams.map((b) => {
+        const start = Math.max(1, Math.min(Math.max(1, totalLayers), b.startLayer));
+        const end = Math.max(start, Math.min(Math.max(1, totalLayers), b.endLayer));
+        return {
+          id: b.id,
+          x: b.x,
+          y: b.y,
+          angleDeg: b.angleDeg,
+          widthMm: b.widthMm,
+          startLayer: start,
+          endLayer: end,
+          validLayers: [],
+        };
+      });
+
+      const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+        sliceRes.layers,
+        clampedBeams,
+        layerThicknessMm,
+        beamConfig
+      );
+      const profiles = generateBeamCutProfiles(
+        updatedBeams,
+        layerThicknessMm,
+        beamConfig
+      );
+
+      set({
+        projectName: project.projectName,
+        humanReadableSave: project.humanReadable,
+        pendingCustomStlFileName: missingStlFile,
+        activeTab: project.workspace.activeTab,
+        sampleId: project.model.sampleId,
+        customFileName: project.model.customFileName,
+        sourceGeometry: geom,
+        preparedGeometry: sliceRes.preparedGeometry,
+        boundingSize: sliceRes.boundingSize,
+        transform,
+        selectedPresetId: project.material.selectedPresetId,
+        layerThicknessMm,
+        faceColor: project.material.faceColor,
+        edgeColor: project.material.edgeColor,
+        materialRoughness: project.material.materialRoughness,
+        beamConfig,
+        beams: updatedBeams,
+        beamCutProfiles: profiles,
+        selectedBeamId: updatedBeams[0]?.id || null,
+        layers: updatedLayers,
+        selectedLayerIndex: Math.max(
+          1,
+          Math.min(Math.max(1, totalLayers), project.workspace.selectedLayerIndex)
+        ),
+        showGhostLayer2D: project.workspace.showGhostLayer2D,
+        lighting: {
+          ...project.workspace.lighting,
+          maxVisibleLayer: Math.max(
+            1,
+            Math.min(
+              Math.max(1, totalLayers),
+              project.workspace.lighting.maxVisibleLayer || totalLayers
+            )
+          ),
+        },
+        exportConfig: project.exportStudio.config,
+        partOverrides: project.exportStudio.partOverrides,
+        labelOverrides: project.exportStudio.labelOverrides,
+        activeExportSheetIndex: 0,
+        selectedExportPartId: null,
+      });
+    };
+
+    const targetSampleId = project.model.sampleId;
+
+    if (targetSampleId === 'tori-gate') {
+      loadToriGateGeometry()
+        .then((geom) => {
+          applyLoadedStateWithGeometry(geom, null);
+        })
+        .catch((err) => {
+          console.error('Failed to load Torii Gate model for project:', err);
+        });
+      return;
+    }
+
+    if (targetSampleId === 'custom-stl') {
+      const currentState = get();
+      const targetFile = project.model.customFileName || 'custom_model.stl';
+      // If this exact custom STL is already loaded in memory, reuse it immediately
+      const isAlreadyLoaded =
+        currentState.sampleId === 'custom-stl' &&
+        currentState.customFileName === project.model.customFileName;
+
+      applyLoadedStateWithGeometry(
+        currentState.sourceGeometry,
+        isAlreadyLoaded ? null : targetFile
+      );
+      return;
+    }
+
+    const sampleGeom = createSampleGeometry(targetSampleId);
+    applyLoadedStateWithGeometry(sampleGeom, null);
+  },
+
   setActiveTab: (tab) => set({ activeTab: tab }),
 
   loadSampleModel: (id) => {
@@ -255,6 +391,8 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
       loadToriGateGeometry()
         .then((geom) => {
           set((state) => ({
+            projectName: id,
+            pendingCustomStlFileName: null,
             sampleId: id,
             customFileName: null,
             sourceGeometry: geom,
@@ -276,6 +414,8 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
 
     const geom = createSampleGeometry(id);
     set((state) => ({
+      projectName: id,
+      pendingCustomStlFileName: null,
       sampleId: id,
       customFileName: null,
       sourceGeometry: geom,
@@ -290,9 +430,64 @@ export const useSculptureStore = create<SculptureState>((set, get) => ({
     get().reslice(true);
   },
 
-  loadCustomStlGeometry: (geometry, fileName) => {
+  loadCustomStlGeometry: (geometry, fileName, preserveProjectState = false) => {
     geometry.computeVertexNormals();
+
+    if (preserveProjectState) {
+      const state = get();
+      const sliceRes = sliceGeometry(
+        geometry,
+        state.transform,
+        state.layerThicknessMm
+      );
+      const totalLayers = sliceRes.layers.length;
+      const clampedBeams = state.beams.map((b) => {
+        const start = Math.max(1, Math.min(Math.max(1, totalLayers), b.startLayer));
+        const end = Math.max(start, Math.min(Math.max(1, totalLayers), b.endLayer));
+        return {
+          ...b,
+          startLayer: start,
+          endLayer: end,
+        };
+      });
+      const { updatedLayers, updatedBeams } = applyBeamsToLayers(
+        sliceRes.layers,
+        clampedBeams,
+        state.layerThicknessMm,
+        state.beamConfig
+      );
+      const profiles = generateBeamCutProfiles(
+        updatedBeams,
+        state.layerThicknessMm,
+        state.beamConfig
+      );
+
+      set({
+        sampleId: 'custom-stl',
+        customFileName: fileName,
+        pendingCustomStlFileName: null,
+        sourceGeometry: geometry,
+        preparedGeometry: sliceRes.preparedGeometry,
+        boundingSize: sliceRes.boundingSize,
+        layers: updatedLayers,
+        beams: updatedBeams,
+        beamCutProfiles: profiles,
+        selectedLayerIndex: Math.min(
+          state.selectedLayerIndex,
+          Math.max(1, totalLayers)
+        ),
+        lighting: {
+          ...state.lighting,
+          maxVisibleLayer: totalLayers,
+        },
+      });
+      return;
+    }
+
+    const cleanName = fileName.replace(/\.stl$/i, '') || 'custom-sculpture';
     set((state) => ({
+      projectName: cleanName,
+      pendingCustomStlFileName: null,
       sampleId: 'custom-stl',
       customFileName: fileName,
       sourceGeometry: geometry,

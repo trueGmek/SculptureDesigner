@@ -176,3 +176,66 @@ export interface PackedPartItem {
   ghostPaths: Point2D[][];
   labelPos: Point2D;
 }
+
+export interface ProjectLlmLayerSummary {
+  index: number;
+  zHeightMm: number;
+  islandCount: number;
+  boundsMm: {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  };
+  connectedBeams: string[];
+}
+
+export interface ProjectLlmContext {
+  description: string;
+  unitsAndCoordinates: {
+    linearUnit: 'mm';
+    rotationUnit: 'degrees (-180 to 180)';
+    layerIndexing: '1-based (1 to totalLayers)';
+    beamAngleDeg: '0 (slot width along X) | 90 (slot width along Y)';
+  };
+  computedMetrics: {
+    boundingSizeMm: { x: number; y: number; z: number };
+    totalLayers: number;
+    layerSummary: ProjectLlmLayerSummary[];
+  };
+}
+
+export interface SculptureProjectFile {
+  schemaVersion: '1.0';
+  projectName: string;
+  savedAt: string;
+  humanReadable: boolean;
+  _llmContext?: ProjectLlmContext;
+  model: {
+    sampleId: SampleModelId;
+    customFileName: string | null;
+    transform: ModelTransform;
+  };
+  material: {
+    selectedPresetId: string;
+    layerThicknessMm: number;
+    faceColor: string;
+    edgeColor: string;
+    materialRoughness: number;
+  };
+  beamSystem: {
+    config: BeamSystemConfig;
+    beams: Array<Omit<ConnectorBeam, 'validLayers'> & { validLayers?: number[] }>;
+  };
+  exportStudio: {
+    config: ExportSheetConfig;
+    partOverrides: Record<string, PartPlacementOverride>;
+    labelOverrides: Record<string, Point2D>;
+  };
+  workspace: {
+    activeTab: ActiveTab;
+    selectedLayerIndex: number;
+    showGhostLayer2D: boolean;
+    lighting: LightingSettings;
+  };
+}

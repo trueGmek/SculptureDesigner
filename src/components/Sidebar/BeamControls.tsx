@@ -27,6 +27,39 @@ export const BeamControls: React.FC = () => {
   const selectedBeam =
     beams.find((b) => b.id === selectedBeamId) || beams[0] || null;
 
+  // Compute selected beam's vertical 3D World Y position (mm) to match the 3D TransformControls gizmo
+  const selectedBeamWorldY = (() => {
+    if (!selectedBeam) return 0;
+    const startLayerObj =
+      layers.find((l) => l.index === selectedBeam.startLayer) || layers[0];
+    const zStartBottom = startLayerObj
+      ? startLayerObj.zHeight - layerThicknessMm * 0.5
+      : 0;
+    const spanCount = Math.max(
+      2,
+      selectedBeam.endLayer - selectedBeam.startLayer + 1
+    );
+    const totalLen = spanCount * layerThicknessMm;
+    return Math.round(zStartBottom + totalLen * 0.5);
+  })();
+
+  const handleWorldYChange = (newWorldY: number) => {
+    if (!selectedBeam || layers.length === 0) return;
+    const spanLen = selectedBeam.endLayer - selectedBeam.startLayer;
+    const dy = newWorldY - selectedBeamWorldY;
+    const dLayers = Math.round(dy / layerThicknessMm);
+    if (dLayers === 0) return;
+    const clampedStart = Math.max(
+      1,
+      Math.min(layers.length - spanLen, selectedBeam.startLayer + dLayers)
+    );
+    const clampedEnd = Math.min(layers.length, clampedStart + spanLen);
+    updateBeam(selectedBeam.id, {
+      startLayer: clampedStart,
+      endLayer: clampedEnd,
+    });
+  };
+
   return (
     <div className="space-y-3">
       {/* Header & Enable Toggle */}
@@ -173,41 +206,159 @@ export const BeamControls: React.FC = () => {
               {selectedBeam && (
                 <div className="bg-zinc-950/90 border border-amber-500/40 rounded-md p-2.5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="text-xs font-mono">
+                    <div className="text-xs font-mono flex items-center gap-1.5">
+                      <Move3d className="w-3.5 h-3.5 text-amber-400" />
                       <span className="font-bold text-amber-300">
                         BEAM {selectedBeam.id}
-                      </span>{' '}
-                      <span className="text-zinc-400 text-[11px]">
-                        @ ({selectedBeam.x}, {selectedBeam.y}) mm
+                      </span>
+                      <span className="text-zinc-500 text-[10px]">
+                        ({selectedBeam.validLayers.length} valid layers)
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() =>
-                          updateBeam(selectedBeam.id, {
-                            angleDeg: selectedBeam.angleDeg === 0 ? 90 : 0,
-                          })
-                        }
-                        className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-mono text-zinc-200 flex items-center gap-1 cursor-pointer"
-                        title="Rotate slot 90°"
-                      >
-                        <RotateCw className="w-2.5 h-2.5 text-amber-400" />
-                        {selectedBeam.angleDeg}°
-                      </button>
+                    <button
+                      onClick={() => removeBeam(selectedBeam.id)}
+                      className="p-1 rounded hover:bg-red-950/60 text-zinc-400 hover:text-red-400 transition cursor-pointer"
+                      title="Delete Selected Beam"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
-                      <button
-                        onClick={() => removeBeam(selectedBeam.id)}
-                        className="p-1 rounded hover:bg-red-950/60 text-zinc-400 hover:text-red-400 transition cursor-pointer"
-                        title="Delete Selected Beam"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                  {/* Unity-Style Compact Transform Inspector (World X, Y=Up, Z=Slice Plane Depth) */}
+                  <div className="space-y-1.5 pt-1.5 border-t border-zinc-900">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      Transform
+                    </div>
+
+                    {/* Position Row: X | Y | Z */}
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-300 w-14 shrink-0">
+                        Position
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5 flex-1 font-mono">
+                        <label
+                          className="flex items-center gap-1"
+                          title="X Position (mm)"
+                        >
+                          <span className="text-red-400 font-semibold text-[10px]">
+                            X
+                          </span>
+                          <input
+                            type="number"
+                            step={1}
+                            value={selectedBeam.x}
+                            onChange={(e) =>
+                              updateBeam(selectedBeam.id, {
+                                x: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full min-w-0 bg-zinc-900 border border-zinc-700 focus:border-amber-500 rounded px-1 py-0.5 text-right text-[11px] text-zinc-100 focus:outline-none"
+                          />
+                        </label>
+
+                        <label
+                          className="flex items-center gap-1"
+                          title="Y Vertical Height Position (mm) — shifts beam layer span up/down"
+                        >
+                          <span className="text-emerald-400 font-semibold text-[10px]">
+                            Y
+                          </span>
+                          <input
+                            type="number"
+                            step={layerThicknessMm}
+                            value={selectedBeamWorldY}
+                            onChange={(e) =>
+                              handleWorldYChange(Number(e.target.value) || 0)
+                            }
+                            className="w-full min-w-0 bg-zinc-900 border border-zinc-700 focus:border-amber-500 rounded px-1 py-0.5 text-right text-[11px] text-zinc-100 focus:outline-none"
+                          />
+                        </label>
+
+                        <label
+                          className="flex items-center gap-1"
+                          title="Z Horizontal Slice-Plane Position (mm)"
+                        >
+                          <span className="text-sky-400 font-semibold text-[10px]">
+                            Z
+                          </span>
+                          <input
+                            type="number"
+                            step={1}
+                            value={selectedBeam.y}
+                            onChange={(e) =>
+                              updateBeam(selectedBeam.id, {
+                                y: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full min-w-0 bg-zinc-900 border border-zinc-700 focus:border-amber-500 rounded px-1 py-0.5 text-right text-[11px] text-zinc-100 focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Rotation Row: X | Y | Z */}
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-300 w-14 shrink-0">
+                        Rotation
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5 flex-1 font-mono">
+                        <label
+                          className="flex items-center gap-1 opacity-55"
+                          title="Beam is vertical (X rotation locked to 0°)"
+                        >
+                          <span className="text-red-400 font-semibold text-[10px]">
+                            X
+                          </span>
+                          <input
+                            type="number"
+                            value={0}
+                            disabled
+                            className="w-full min-w-0 bg-zinc-900/60 border border-zinc-800 rounded px-1 py-0.5 text-right text-[11px] text-zinc-500 cursor-not-allowed"
+                          />
+                        </label>
+
+                        <label
+                          className="flex items-center gap-1"
+                          title="Y Rotation around vertical spine axis (0° or 90° slot orientation)"
+                        >
+                          <span className="text-emerald-400 font-semibold text-[10px]">
+                            Y
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateBeam(selectedBeam.id, {
+                                angleDeg: selectedBeam.angleDeg === 0 ? 90 : 0,
+                              })
+                            }
+                            className="w-full min-w-0 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-amber-500/70 rounded px-1 py-0.5 text-right text-[11px] text-amber-300 font-semibold transition cursor-pointer flex items-center justify-between"
+                          >
+                            <RotateCw className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                            <span>{selectedBeam.angleDeg}°</span>
+                          </button>
+                        </label>
+
+                        <label
+                          className="flex items-center gap-1 opacity-55"
+                          title="Beam is vertical (Z rotation locked to 0°)"
+                        >
+                          <span className="text-sky-400 font-semibold text-[10px]">
+                            Z
+                          </span>
+                          <input
+                            type="number"
+                            value={0}
+                            disabled
+                            className="w-full min-w-0 bg-zinc-900/60 border border-zinc-800 rounded px-1 py-0.5 text-right text-[11px] text-zinc-500 cursor-not-allowed"
+                          />
+                        </label>
+                      </div>
                     </div>
                   </div>
 
                   {/* Layer Span */}
-                  <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-zinc-900">
+                  <div className="flex items-center justify-between gap-2 text-[11px] pt-1.5 border-t border-zinc-900">
                     <span className="text-zinc-400">Layer Span:</span>
                     <div className="flex items-center gap-1 font-mono">
                       <input
